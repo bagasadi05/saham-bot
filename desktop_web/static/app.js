@@ -326,6 +326,7 @@ try {
 function switchTab(name) {
   state.tab = name;
   closeMobileDrawer();
+  document.getElementById('main-content')?.scrollTo({ top: 0, behavior: 'instant' });
   document.title = `${_TAB_TITLES[name] || 'Terminal BEI'} | SahamBot`;
   document.querySelectorAll('.tab-view').forEach(el => el.classList.add('hidden'));
   document.getElementById(`view-${name}`)?.classList.remove('hidden');

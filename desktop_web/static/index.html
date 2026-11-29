@@ -17,9 +17,9 @@
   <script src="/static/vendor/qrcode.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=20261129a" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261129b" />
 </head>
-<body class="h-screen flex flex-col overflow-hidden select-none">
+<body class="flex flex-col overflow-hidden select-none">
   <a href="#main-content" class="skip-link visually-hidden">Lewati ke konten utama</a>
 
   <!-- TOP INDETERMINATE LOADING BAR -->
@@ -28,23 +28,23 @@
   </div>
 
   <!-- TOP COMMAND BAR -->
-  <header class="h-14 shrink-0 border-b border-slate-800/80 bg-[#080d18]/90 backdrop-blur-md px-4 flex items-center justify-between gap-3 z-20">
-    <div class="flex items-center gap-2.5 min-w-0">
+  <header class="shrink-0 border-b border-slate-800/80 bg-[#080d18]/90 backdrop-blur-md px-2.5 sm:px-4 py-1.5 flex items-center justify-between gap-1.5 sm:gap-3 z-20">
+    <div class="flex items-center gap-2 min-w-0">
       <button onclick="toggleMobileDrawer()" aria-label="Buka Menu"
-        class="lg:hidden p-1.5 rounded-lg border border-slate-700/80 bg-slate-900 text-slate-200 hover:bg-slate-800 cursor-pointer">
-        <i data-lucide="menu" class="w-4 h-4"></i>
+        class="lg:hidden p-2 rounded-lg border border-slate-700/80 bg-slate-900 text-slate-200 hover:bg-slate-800 cursor-pointer shrink-0">
+        <i data-lucide="menu" class="w-4 h-4" aria-hidden="true"></i>
       </button>
-      <div class="flex items-center gap-2.5">
-        <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-sky-500 to-emerald-400 flex items-center justify-center shadow-lg shadow-sky-500/20">
-          <i data-lucide="trending-up" class="w-4 h-4 text-slate-950 stroke-[2.5]"></i>
+      <div class="flex items-center gap-2 min-w-0">
+        <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-sky-500 to-emerald-400 flex items-center justify-center shadow-lg shadow-sky-500/20 shrink-0">
+          <i data-lucide="trending-up" class="w-4 h-4 text-slate-950 stroke-[2.5]" aria-hidden="true"></i>
         </div>
-        <div>
-          <div class="text-sm font-bold tracking-wide text-white leading-none">SAHAMBOT</div>
-          <div class="text-[11px] text-slate-400 leading-tight">Terminal BEI</div>
+        <div class="min-w-0">
+          <div class="text-xs sm:text-sm font-bold tracking-wide text-white leading-none truncate">SAHAMBOT</div>
+          <div class="hidden sm:block text-[11px] text-slate-400 leading-tight">Terminal BEI</div>
         </div>
       </div>
 
-      <div class="h-6 w-px bg-slate-800 mx-1"></div>
+      <div class="hidden md:block h-6 w-px bg-slate-800 mx-1"></div>
 
       <!-- Live IHSG + Regime Pill -->
       <div id="top-regime-pill" class="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900/90 border border-slate-800 text-xs font-medium">
@@ -66,40 +66,45 @@
     </div>
 
     <!-- Global Search + Controls -->
-    <div class="flex items-center gap-2">
+    <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+      <button onclick="openCmdPalette()" aria-label="Cari kode saham" title="Cari kode saham"
+        class="sm:hidden flex items-center justify-center p-2 rounded-lg border border-slate-700/80 bg-slate-900 text-slate-200 hover:bg-slate-800 transition cursor-pointer">
+        <i data-lucide="search" class="w-4 h-4" aria-hidden="true"></i>
+      </button>
+
       <div class="relative hidden sm:block">
-        <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+        <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true"></i>
         <input id="global-search" type="text" placeholder="Cek kode (BBCA) · Ctrl+K"
           class="w-40 lg:w-56 pl-8 pr-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700/80 text-xs mono text-slate-100 placeholder-slate-500 focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500/40 transition" />
       </div>
 
-      <button id="btn-install-pwa" onclick="triggerPwaInstall()" title="Install SahamBot sebagai Aplikasi (PWA Android/Desktop)"
-        class="hidden items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 transition cursor-pointer">
-        <i data-lucide="download" class="w-3.5 h-3.5"></i>
+      <button id="btn-install-pwa" onclick="triggerPwaInstall()" aria-label="Install Aplikasi SahamBot" title="Install SahamBot sebagai Aplikasi (PWA Android/Desktop)"
+        class="hidden items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 transition cursor-pointer">
+        <i data-lucide="download" class="w-3.5 h-3.5" aria-hidden="true"></i>
         <span class="hidden sm:inline">Install App</span>
       </button>
 
       <button onclick="openMobileModal()" title="Buka di HP (QR Code & PIN Akses)"
         class="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-700/80 bg-slate-900 text-xs font-medium text-sky-300 hover:bg-slate-800 transition cursor-pointer">
-        <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
+        <i data-lucide="smartphone" class="w-3.5 h-3.5" aria-hidden="true"></i>
         <span>HP</span>
       </button>
 
       <button id="btn-density" onclick="toggleCompactUi()" title="Ubah Kepadatan Tampilan (Nyaman / Padat)"
         class="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-700/80 bg-slate-900 text-xs font-medium text-slate-300 hover:bg-slate-800 transition cursor-pointer">
-        <i data-lucide="rows-3" class="w-3.5 h-3.5 text-slate-400"></i>
+        <i data-lucide="rows-3" class="w-3.5 h-3.5 text-slate-400" aria-hidden="true"></i>
         <span id="density-txt">Nyaman</span>
       </button>
 
-      <button id="btn-syariah" onclick="toggleSyariah()" title="Filter Saham Syariah (ISSI / DES OJK)"
-        class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-700/80 bg-slate-900 text-xs font-medium text-slate-300 hover:bg-slate-800 transition cursor-pointer">
+      <button id="btn-syariah" onclick="toggleSyariah()" aria-label="Filter Saham Syariah ISSI" title="Filter Saham Syariah (ISSI / DES OJK)"
+        class="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg border border-slate-700/80 bg-slate-900 text-[11px] sm:text-xs font-medium text-slate-300 hover:bg-slate-800 transition cursor-pointer">
         <span id="syariah-dot" class="w-2 h-2 rounded-full bg-slate-600"></span>
         <span>ISSI</span>
       </button>
 
-      <button onclick="openProfileModal()" title="Atur Profil & Modal"
-        class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-700/80 bg-slate-900 text-xs text-slate-300 hover:bg-slate-800 transition cursor-pointer">
-        <i data-lucide="wallet" class="w-3.5 h-3.5 text-sky-400"></i>
+      <button onclick="openProfileModal()" aria-label="Atur Profil dan Modal" title="Atur Profil & Modal"
+        class="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg border border-slate-700/80 bg-slate-900 text-[11px] sm:text-xs text-slate-300 hover:bg-slate-800 transition cursor-pointer">
+        <i data-lucide="wallet" class="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true"></i>
         <span id="top-modal-txt" class="mono">Rp10 Jt</span>
       </button>
 
@@ -111,10 +116,10 @@
         <option value="30m">Auto: 30m</option>
       </select>
 
-      <button id="btn-refresh" onclick="refreshCurrent()" title="Segarkan Data (F5)"
-        class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold shadow-sm shadow-sky-600/30 transition cursor-pointer">
-        <i data-lucide="refresh-cw" id="icon-refresh" class="w-3.5 h-3.5"></i>
-        <span>Segarkan</span>
+      <button id="btn-refresh" onclick="refreshCurrent()" aria-label="Segarkan Data" title="Segarkan Data (F5)"
+        class="flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold shadow-sm shadow-sky-600/30 transition cursor-pointer">
+        <i data-lucide="refresh-cw" id="icon-refresh" class="w-3.5 h-3.5" aria-hidden="true"></i>
+        <span class="hidden sm:inline">Segarkan</span>
       </button>
     </div>
   </header>
@@ -219,30 +224,30 @@
         </div>
 
         <!-- KPI Row -->
-        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <div class="glass-card rounded-xl p-4 relative overflow-hidden">
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+          <div class="glass-card rounded-xl p-3 sm:p-4 relative overflow-hidden">
             <div id="kpi-ihsg-bar" class="absolute top-0 inset-x-0 h-1 bg-sky-500"></div>
-            <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">IHSG (^JKSE)</div>
-            <div id="kpi-ihsg-val" class="mono text-2xl font-bold text-white mt-1.5">—</div>
-            <div id="kpi-ihsg-sub" class="text-xs text-slate-400 mt-1">Memuat data…</div>
+            <div class="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-slate-400">IHSG (^JKSE)</div>
+            <div id="kpi-ihsg-val" class="mono kpi-fluid font-bold text-white mt-1.5">—</div>
+            <div id="kpi-ihsg-sub" class="text-[11px] sm:text-xs text-slate-400 mt-1">Memuat data…</div>
           </div>
-          <div class="glass-card rounded-xl p-4 relative overflow-hidden">
+          <div class="glass-card rounded-xl p-3 sm:p-4 relative overflow-hidden">
             <div id="kpi-reg-bar" class="absolute top-0 inset-x-0 h-1 bg-amber-500"></div>
-            <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Rezim &amp; Skala</div>
-            <div id="kpi-reg-val" class="mono text-2xl font-bold text-white mt-1.5">—</div>
-            <div id="kpi-reg-sub" class="text-xs text-slate-400 mt-1 line-clamp-2">—</div>
+            <div class="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-slate-400">Rezim &amp; Skala</div>
+            <div id="kpi-reg-val" class="mono kpi-fluid font-bold text-white mt-1.5">—</div>
+            <div id="kpi-reg-sub" class="text-[11px] sm:text-xs text-slate-400 mt-1 line-clamp-2">—</div>
           </div>
-          <div class="glass-card rounded-xl p-4 relative overflow-hidden">
+          <div class="glass-card rounded-xl p-3 sm:p-4 relative overflow-hidden">
             <div id="kpi-br-bar" class="absolute top-0 inset-x-0 h-1 bg-emerald-500"></div>
-            <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Breadth /scan</div>
-            <div id="kpi-br-val" class="mono text-2xl font-bold text-white mt-1.5">—</div>
-            <div id="kpi-br-sub" class="text-xs text-slate-400 mt-1">—</div>
+            <div class="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-slate-400">Breadth /scan</div>
+            <div id="kpi-br-val" class="mono kpi-fluid font-bold text-white mt-1.5">—</div>
+            <div id="kpi-br-sub" class="text-[11px] sm:text-xs text-slate-400 mt-1">—</div>
           </div>
-          <div class="glass-card rounded-xl p-4 relative overflow-hidden">
+          <div class="glass-card rounded-xl p-3 sm:p-4 relative overflow-hidden">
             <div id="kpi-cond-bar" class="absolute top-0 inset-x-0 h-1 bg-sky-500"></div>
-            <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Kondisi &amp; Sentimen</div>
-            <div id="kpi-cond-val" class="mono text-2xl font-bold text-white mt-1.5">—</div>
-            <div id="kpi-cond-sub" class="text-xs text-slate-400 mt-1">—</div>
+            <div class="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-slate-400">Kondisi &amp; Sentimen</div>
+            <div id="kpi-cond-val" class="mono kpi-fluid font-bold text-white mt-1.5">—</div>
+            <div id="kpi-cond-sub" class="text-[11px] sm:text-xs text-slate-400 mt-1">—</div>
           </div>
         </div>
 
@@ -315,7 +320,7 @@
           <div class="text-xs text-slate-400">Klik baris mana saja untuk membuka grafik candlestick &amp; Cek Emiten</div>
         </div>
         <div class="glass-card rounded-xl overflow-hidden">
-          <div class="overflow-x-auto">
+          <div class="table-scroll-region" tabindex="0" role="region" aria-label="Tabel Watchlist">
             <table class="w-full text-left text-xs">
               <thead class="bg-slate-900/90 text-slate-400 uppercase text-[11px] border-b border-slate-800">
                 <tr>
@@ -349,9 +354,9 @@
               <button onclick="setSinyalFilter('JUAL')" data-sf="JUAL" class="sf-btn px-3 py-1 rounded-md text-xs font-semibold cursor-pointer">JUAL</button>
             </div>
             <input id="sinyal-search" type="text" placeholder="Cari ticker/nama…" oninput="loadSinyal()"
-              class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white w-40 focus:outline-none focus:border-sky-500" />
+              class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white w-full sm:w-40 focus:outline-none focus:border-sky-500" />
             <select id="sinyal-sector" onchange="loadSinyal()"
-              class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-sky-500">
+              class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-200 flex-1 sm:flex-none focus:outline-none focus:border-sky-500">
               <option value="">Semua Sektor</option>
             </select>
             <label class="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer ml-1">
@@ -367,15 +372,15 @@
               <span>Syariah (ISSI)</span>
             </label>
           </div>
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <button onclick="exportSinyalCsv()" class="px-3 py-2 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-xs text-slate-200 transition cursor-pointer">Ekspor CSV</button>
             <button id="btn-scan-fast" onclick="triggerScan('fast')" title="Scan cepat ~293 emiten Papan Utama BEI (~15–30 detik)" class="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-sky-500/40 bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 text-xs font-semibold transition cursor-pointer">
-              <i data-lucide="gauge" class="w-3.5 h-3.5"></i>
-              <span>Scan Cepat (Utama)</span>
+              <i data-lucide="gauge" class="w-3.5 h-3.5" aria-hidden="true"></i>
+              <span>Scan Cepat</span>
             </button>
             <button id="btn-scan-bei" onclick="triggerScan('full')" title="Scan penuh seluruh ~944 emiten BEI (3 batch paralel)" class="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition cursor-pointer">
-              <i data-lucide="zap" class="w-3.5 h-3.5"></i>
-              <span>Scan ~944 Emiten BEI</span>
+              <i data-lucide="zap" class="w-3.5 h-3.5" aria-hidden="true"></i>
+              <span>Scan ~944 Emiten</span>
             </button>
           </div>
         </div>
@@ -406,7 +411,7 @@
         </div>
 
         <div class="glass-card rounded-xl overflow-hidden">
-          <div class="overflow-x-auto max-h-[64vh]">
+          <div class="table-scroll-region max-h-[64vh]" tabindex="0" role="region" aria-label="Tabel Sinyal Pasar">
             <table class="w-full text-left text-xs">
               <thead class="bg-slate-900/95 sticky top-0 text-slate-400 uppercase text-[11px] border-b border-slate-800">
                 <tr>
@@ -459,33 +464,35 @@
       <!-- TAB 5: PORTOFOLIO & TESIS -->
       <section id="view-portofolio" class="tab-view hidden space-y-4">
         <!-- Quick Execution Form -->
-        <div class="glass-card rounded-xl p-4 flex flex-wrap items-end gap-3">
+        <div class="glass-card rounded-xl p-3.5 sm:p-4 grid grid-cols-2 sm:flex sm:flex-wrap items-end gap-2.5 sm:gap-3">
           <div>
-            <label class="block text-[11px] text-slate-400 mb-1">Kode Saham</label>
-            <input id="tx-ticker" list="idx-tickers-datalist" type="text" placeholder="BBCA" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs mono uppercase text-white w-24" />
+            <label for="tx-ticker" class="block text-[11px] text-slate-400 mb-1">Kode Saham</label>
+            <input id="tx-ticker" list="idx-tickers-datalist" type="text" placeholder="BBCA" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs mono uppercase text-white w-full sm:w-24" />
           </div>
           <div>
-            <label class="block text-[11px] text-slate-400 mb-1">Aksi</label>
-            <select id="tx-side" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white">
+            <label for="tx-side" class="block text-[11px] text-slate-400 mb-1">Aksi</label>
+            <select id="tx-side" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white w-full sm:w-auto">
               <option value="BELI">BELI</option>
               <option value="JUAL">JUAL</option>
             </select>
           </div>
           <div>
-            <label class="block text-[11px] text-slate-400 mb-1">Harga Eksekusi</label>
-            <input id="tx-price" type="number" placeholder="9000" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs mono text-white w-28" />
+            <label for="tx-price" class="block text-[11px] text-slate-400 mb-1">Harga Eksekusi</label>
+            <input id="tx-price" type="number" placeholder="9000" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs mono text-white w-full sm:w-28" />
           </div>
           <div>
-            <label class="block text-[11px] text-slate-400 mb-1">Jumlah Lot</label>
-            <input id="tx-lots" type="number" placeholder="2" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs mono text-white w-20" />
+            <label for="tx-lots" class="block text-[11px] text-slate-400 mb-1">Jumlah Lot</label>
+            <input id="tx-lots" type="number" placeholder="2" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs mono text-white w-full sm:w-20" />
           </div>
-          <div class="flex-1 min-w-[160px]">
-            <label class="block text-[11px] text-slate-400 mb-1">Catatan (opsional)</label>
+          <div class="col-span-2 sm:flex-1 sm:min-w-[160px]">
+            <label for="tx-notes" class="block text-[11px] text-slate-400 mb-1">Catatan (opsional)</label>
             <input id="tx-notes" type="text" placeholder="Eksekusi manual Stockbit" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white w-full" />
           </div>
-          <button onclick="submitExecution()" class="px-4 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold cursor-pointer">Simpan Eksekusi</button>
-          <button onclick="openImportTxModal()" class="px-3 py-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-xs text-emerald-300 font-semibold cursor-pointer">Impor CSV / Paste</button>
-          <button onclick="exportPortoCsv()" class="px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-xs text-slate-200 cursor-pointer">Ekspor CSV</button>
+          <div class="col-span-2 sm:col-span-1 flex flex-wrap items-center gap-2">
+            <button onclick="submitExecution()" class="flex-1 sm:flex-none px-4 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold cursor-pointer">Simpan Eksekusi</button>
+            <button onclick="openImportTxModal()" class="px-3 py-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-xs text-emerald-300 font-semibold cursor-pointer">Impor CSV</button>
+            <button onclick="exportPortoCsv()" class="px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-xs text-slate-200 cursor-pointer">Ekspor CSV</button>
+          </div>
         </div>
 
         <div id="porto-kpis" class="grid grid-cols-2 lg:grid-cols-4 gap-4"></div>
@@ -501,7 +508,7 @@
         </div>
 
         <div class="glass-card rounded-xl overflow-hidden">
-          <div class="overflow-x-auto">
+          <div class="table-scroll-region" tabindex="0" role="region" aria-label="Tabel Watchlist">
             <table class="w-full text-left text-xs">
               <thead class="bg-slate-900/90 text-slate-400 uppercase text-[11px] border-b border-slate-800">
                 <tr>
@@ -531,7 +538,7 @@
             </div>
             <button onclick="switchTab('jurnal')" class="text-[11px] text-sky-400 hover:text-sky-300 cursor-pointer">Lihat Semua di Jurnal →</button>
           </div>
-          <div class="overflow-x-auto">
+          <div class="table-scroll-region" tabindex="0" role="region" aria-label="Tabel Riwayat Eksekusi">
             <table class="w-full text-xs text-left">
               <thead class="bg-slate-900/90 text-[11px] uppercase text-slate-400 border-b border-slate-800">
                 <tr>
@@ -559,7 +566,7 @@
             <span class="text-xs font-semibold text-slate-300">Riwayat Eksekusi Manual</span>
             <span class="text-[11px] text-slate-500">Klik Hapus bila ada inputan BELI/JUAL yang keliru</span>
           </div>
-          <div class="overflow-x-auto">
+          <div class="table-scroll-region" tabindex="0" role="region" aria-label="Tabel Riwayat Eksekusi">
             <table class="w-full text-xs text-left">
               <thead class="bg-slate-900/90 text-[11px] uppercase text-slate-400 border-b border-slate-800">
                 <tr>
@@ -587,7 +594,7 @@
             <button onclick="evaluateAccuracy()" class="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold cursor-pointer">Evaluasi H+5 / H+20</button>
           </div>
           <div id="acc-kpis" class="grid grid-cols-2 lg:grid-cols-4 gap-3"></div>
-          <div class="overflow-x-auto">
+          <div class="table-scroll-region" tabindex="0" role="region" aria-label="Tabel Riwayat Eksekusi">
             <table class="w-full text-xs text-left">
               <thead class="bg-slate-900/90 text-[11px] uppercase text-slate-400 border-b border-slate-800">
                 <tr>
@@ -612,36 +619,36 @@
 
       <!-- TAB 7: CEK EMITEN (INTERACTIVE CANDLESTICK) -->
       <section id="view-cek" class="tab-view hidden space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex flex-wrap items-center gap-2">
+        <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 sm:gap-3">
+          <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
             <!-- Searchable Dropdown Combobox 944 Emiten BEI -->
-            <div id="cek-picker-wrap" class="relative w-72">
-              <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            <div id="cek-picker-wrap" class="relative w-full sm:w-72">
+              <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true"></i>
               <input id="cek-input" type="text" value="BBCA" autocomplete="off"
                 placeholder="Pilih / cari kode atau nama saham…"
                 onfocus="openCekDropdown()" oninput="filterCekDropdown(this.value)"
                 class="w-full pl-8 pr-8 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500/40" />
-              <button type="button" onclick="toggleCekDropdown()" title="Buka daftar 944 emiten BEI"
+              <button type="button" onclick="toggleCekDropdown()" aria-label="Buka daftar emiten BEI" title="Buka daftar 944 emiten BEI"
                 class="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer p-0.5">
-                <i data-lucide="chevron-down" class="w-4 h-4"></i>
+                <i data-lucide="chevron-down" class="w-4 h-4" aria-hidden="true"></i>
               </button>
               <div id="cek-dropdown" class="hidden absolute left-0 right-0 top-full mt-1.5 max-h-80 overflow-y-auto rounded-xl bg-[#0b1120] border border-slate-700/90 shadow-2xl z-40 divide-y divide-slate-800/60"></div>
             </div>
-            <select id="cek-period" onchange="loadCek()" class="px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white">
+            <select id="cek-period" onchange="loadCek()" class="px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white flex-1 sm:flex-none">
               <option value="6mo">6 Bulan</option>
               <option value="1y" selected>1 Tahun</option>
               <option value="2y">2 Tahun</option>
             </select>
-            <button id="btn-cek-run" onclick="loadCek()" class="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-60 text-white text-xs font-semibold cursor-pointer">
+            <button id="btn-cek-run" onclick="loadCek()" class="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-60 text-white text-xs font-semibold cursor-pointer">
               <svg id="cek-btn-spin" class="hidden w-3.5 h-3.5 animate-spin" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle><path class="opacity-90" fill="currentColor" d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z"></path></svg>
               <span id="cek-btn-lbl">Analisis Lengkap</span>
             </button>
           </div>
-          <div class="flex items-center gap-2">
-            <button id="btn-cek-mode" onclick="toggleCekDetailMode()" class="px-3 py-2 rounded-lg border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-xs text-amber-200 font-semibold cursor-pointer">Mode: Detail Pro</button>
-            <button onclick="cekAddWatch()" class="px-3 py-2 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-xs text-slate-200 cursor-pointer">+ Watchlist</button>
-            <button onclick="recordCekAccuracy()" class="px-3 py-2 rounded-lg border border-sky-500/40 bg-sky-500/10 hover:bg-sky-500/20 text-xs text-sky-300 cursor-pointer">+ Lacak Akurasi</button>
-            <button onclick="cekCopyOrder()" class="px-3 py-2 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-xs text-slate-200 cursor-pointer">Salin Order</button>
+          <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            <button id="btn-cek-mode" onclick="toggleCekDetailMode()" class="px-2.5 sm:px-3 py-2 rounded-lg border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-xs text-amber-200 font-semibold cursor-pointer">Mode: Detail Pro</button>
+            <button onclick="cekAddWatch()" class="px-2.5 sm:px-3 py-2 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-xs text-slate-200 cursor-pointer">+ Watchlist</button>
+            <button onclick="recordCekAccuracy()" class="px-2.5 sm:px-3 py-2 rounded-lg border border-sky-500/40 bg-sky-500/10 hover:bg-sky-500/20 text-xs text-sky-300 cursor-pointer">+ Akurasi</button>
+            <button onclick="cekCopyOrder()" class="px-2.5 sm:px-3 py-2 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-xs text-slate-200 cursor-pointer">Salin Order</button>
             <button onclick="cekPrefillBuy()" class="px-3 py-2 rounded-lg bg-emerald-600/90 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer">Catat Beli</button>
           </div>
         </div>
@@ -687,7 +694,7 @@
             <span class="text-[11px] font-normal text-sky-400">Klik buka/tutup</span>
           </summary>
           <div class="pt-2 space-y-3">
-            <div class="inline-flex rounded-lg bg-slate-900 p-1 border border-slate-800 text-xs">
+            <div class="inline-flex flex-wrap gap-1 rounded-lg bg-slate-900 p-1 border border-slate-800 text-xs">
               <button type="button" onclick="setBeiCalcMode('terp')" data-bcalc="terp" class="bcalc-btn px-3 py-1 rounded-md font-semibold bg-sky-600 text-white cursor-pointer">TERP Right Issue</button>
               <button type="button" onclick="setBeiCalcMode('dcf')" data-bcalc="dcf" class="bcalc-btn px-3 py-1 rounded-md font-semibold text-slate-300 cursor-pointer">Reverse DCF</button>
               <button type="button" onclick="setBeiCalcMode('div')" data-bcalc="div" class="bcalc-btn px-3 py-1 rounded-md font-semibold text-slate-300 cursor-pointer">Dividen PMK 18/2021</button>
@@ -753,7 +760,7 @@
               <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
                 <div class="flex items-center gap-2 flex-wrap">
                   <span class="text-xs font-semibold text-slate-200">Grafik Candlestick Interaktif</span>
-                  <div class="flex items-center gap-1 text-[10px]">
+                  <div class="flex flex-wrap items-center gap-1 text-[10px]">
                     <button onclick="toggleChartOpt('ma20')" data-co="ma20" class="co-btn px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/40 cursor-pointer">MA20</button>
                     <button onclick="toggleChartOpt('ma50')" data-co="ma50" class="co-btn px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 cursor-pointer">MA50</button>
                     <button onclick="toggleChartOpt('ma200')" data-co="ma200" class="co-btn px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/40 cursor-pointer">MA200</button>
@@ -761,10 +768,10 @@
                     <button onclick="toggleChartOpt('levels')" data-co="levels" class="co-btn px-2 py-0.5 rounded bg-slate-700/60 text-slate-200 border border-slate-600 cursor-pointer">Level Plan &amp; POC</button>
                   </div>
                 </div>
-                <div id="cek-peers" class="flex items-center gap-1 text-[11px]"></div>
+                <div id="cek-peers" class="flex flex-wrap items-center gap-1 text-[11px]"></div>
               </div>
               <div id="tv-legend" class="mono text-[11px] text-slate-400 mb-1.5 min-h-[16px]">Arahkan kursor ke candle untuk melihat OHLCV &amp; MA…</div>
-              <div id="tv-chart" class="w-full h-[400px] rounded-lg overflow-hidden bg-[#060911]"></div>
+              <div id="tv-chart" class="w-full h-[280px] sm:h-[400px] rounded-lg overflow-hidden bg-[#060911]"></div>
             </div>
 
             <!-- Live Stockbit MCP: Orderbook 10L & Bandarmologi -->
@@ -798,7 +805,7 @@
                   <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">Kalkulator Sizing &amp; Risiko Interaktif (What-If)</span>
                   <span class="ml-2 text-[11px] text-slate-400">Simulasi real-time termasuk fee BEI (beli 0,15% · jual 0,25%)</span>
                 </div>
-                <div class="flex items-center gap-1.5">
+                <div class="flex flex-wrap items-center gap-1.5">
                   <button onclick="applyCalcPullback()" class="px-2.5 py-1 rounded-md border border-slate-700 bg-slate-900 hover:bg-slate-800 text-[11px] text-sky-300 cursor-pointer">Pakai Entry Pullback</button>
                   <button onclick="resetCalcDefault()" class="px-2.5 py-1 rounded-md border border-slate-700 bg-slate-900 hover:bg-slate-800 text-[11px] text-slate-300 cursor-pointer">Reset</button>
                   <button onclick="copyCalcOrder()" class="px-2.5 py-1 rounded-md border border-slate-700 bg-slate-900 hover:bg-slate-800 text-[11px] text-slate-200 cursor-pointer">Salin Order</button>
@@ -917,7 +924,7 @@
         <div class="glass-card rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
           <div class="flex flex-wrap items-center gap-2">
             <input id="compare-input" type="text" value="BBCA, BBRI, BRIS" placeholder="BBCA, BBRI, BRIS"
-              class="px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs mono uppercase text-white w-64 focus:outline-none focus:border-sky-500" />
+              class="px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs mono uppercase text-white w-full sm:w-64 focus:outline-none focus:border-sky-500" />
             <button onclick="loadCompare()" class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold cursor-pointer">Bandingkan</button>
           </div>
           <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -1023,21 +1030,21 @@
   </div>
 
   <!-- MOBILE BOTTOM NAVIGATION (khusus layar HP < lg) -->
-  <nav class="lg:hidden fixed bottom-0 inset-x-0 h-14 z-30 border-t border-slate-800/90 bg-[#070b15]/95 backdrop-blur-md grid grid-cols-5 text-[10px] font-medium">
+  <nav id="mobile-bottom-nav" aria-label="Navigasi Mobile" class="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-slate-800/90 bg-[#070b15]/95 backdrop-blur-md grid grid-cols-5 text-[10px] font-medium">
     <button data-tab="pasar" onclick="switchTab('pasar')" class="mnav-btn flex flex-col items-center justify-center gap-0.5 text-slate-400 cursor-pointer">
-      <i data-lucide="activity" class="w-4 h-4"></i><span>Pasar</span>
+      <i data-lucide="activity" class="w-4 h-4" aria-hidden="true"></i><span>Pasar</span>
     </button>
     <button data-tab="sinyal" onclick="switchTab('sinyal')" class="mnav-btn flex flex-col items-center justify-center gap-0.5 text-slate-400 cursor-pointer">
-      <i data-lucide="radar" class="w-4 h-4"></i><span>Sinyal</span>
+      <i data-lucide="radar" class="w-4 h-4" aria-hidden="true"></i><span>Sinyal</span>
     </button>
     <button data-tab="cek" onclick="switchTab('cek')" class="mnav-btn flex flex-col items-center justify-center gap-0.5 text-slate-400 cursor-pointer">
-      <i data-lucide="candlestick-chart" class="w-4 h-4"></i><span>Cek</span>
+      <i data-lucide="candlestick-chart" class="w-4 h-4" aria-hidden="true"></i><span>Cek</span>
     </button>
     <button data-tab="portofolio" onclick="switchTab('portofolio')" class="mnav-btn flex flex-col items-center justify-center gap-0.5 text-slate-400 cursor-pointer">
-      <i data-lucide="briefcase" class="w-4 h-4"></i><span>Porto</span>
+      <i data-lucide="briefcase" class="w-4 h-4" aria-hidden="true"></i><span>Porto</span>
     </button>
-    <button onclick="toggleMobileDrawer()" class="flex flex-col items-center justify-center gap-0.5 text-slate-400 cursor-pointer">
-      <i data-lucide="layout-grid" class="w-4 h-4"></i><span>Lainnya</span>
+    <button onclick="toggleMobileDrawer()" aria-label="Menu lainnya" class="flex flex-col items-center justify-center gap-0.5 text-slate-400 cursor-pointer">
+      <i data-lucide="layout-grid" class="w-4 h-4" aria-hidden="true"></i><span>Lainnya</span>
     </button>
   </nav>
 
@@ -1178,7 +1185,7 @@
   <datalist id="idx-tickers-datalist"></datalist>
 
   <!-- TOAST -->
-  <div id="toast" role="status" aria-live="polite" aria-atomic="true" class="fixed bottom-5 right-5 z-50 hidden flex items-center gap-2 px-4 py-3 rounded-xl bg-slate-900/95 backdrop-blur border border-sky-500/45 text-xs text-slate-100 shadow-2xl"></div>
+  <div id="toast" role="status" aria-live="polite" aria-atomic="true" class="fixed bottom-[4.75rem] lg:bottom-5 left-3 right-3 sm:left-auto sm:right-5 z-50 hidden flex items-center gap-2 px-4 py-3 rounded-xl bg-slate-900/95 backdrop-blur border border-sky-500/45 text-xs text-slate-100 shadow-2xl"></div>
 
 <script>
   window.esc = window.esc || function esc(v) {
@@ -1187,6 +1194,6 @@
     });
   };
 </script>
-<script src="/static/app.js?v=20261129a"></script>
+<script src="/static/app.js?v=20261129b"></script>
 </body>
 </html>

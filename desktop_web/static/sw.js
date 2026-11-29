@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sahambot-pwa-v1';
+const CACHE_NAME = 'sahambot-pwa-v2';
 const STATIC_ASSETS = [
   '/static/vendor/tailwindcss.js',
   '/static/vendor/lucide.min.js',
