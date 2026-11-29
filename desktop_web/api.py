@@ -37,6 +37,8 @@ from core import (
     desktop_helpers as dh,
     desktop_monitor as dm,
     health as healthmod,
+    jurnal as jurnalmod,
+    marketcal,
     pricing,
     pro_analyzer,
     risk as riskmod,
@@ -173,6 +175,8 @@ def _valid_session(cookie: str) -> bool:
 
 
 def _is_local_request(request: Request) -> bool:
+    if os.environ.get("SAHAMBOT_CLOUD", "").strip().lower() in ("1", "true", "yes", "on"):
+        return False
     host = (request.client.host if request.client else "") or ""
     return host in ("127.0.0.1", "::1", "localhost", "testclient")
 
@@ -435,13 +439,20 @@ async def index() -> FileResponse:
 @app.get("/manifest.json")
 async def pwa_manifest() -> dict[str, Any]:
     return {
+        "id": "/",
         "name": "SahamBot — Terminal Analisis BEI",
         "short_name": "SahamBot",
+        "description": "Terminal analisis saham BEI, ceklist forensik, portofolio & radar sinyal.",
         "start_url": "/",
+        "scope": "/",
         "display": "standalone",
+        "orientation": "portrait-primary",
         "background_color": "#050811",
         "theme_color": "#050811",
-        "icons": [{"src": "/icon.png", "sizes": "192x192", "type": "image/png"}],
+        "icons": [
+            {"src": "/icon.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+            {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
+        ],
     }
 
 
@@ -451,6 +462,26 @@ async def pwa_icon() -> Response:
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     return Response(content=buf.getvalue(), media_type="image/png")
+
+
+@app.get("/icon-512.png")
+async def pwa_icon_512() -> Response:
+    img = dh.create_tray_icon_image(512)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return Response(content=buf.getvalue(), media_type="image/png")
+
+
+@app.get("/sw.js")
+async def pwa_service_worker() -> FileResponse:
+    return FileResponse(
+        STATIC_DIR / "sw.js",
+        media_type="application/javascript",
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate",
+            "Service-Worker-Allowed": "/",
+        },
+    )
 
 
 @app.get("/api/mobile-info")
@@ -513,13 +544,19 @@ async def unlock_mobile(body: PinPayload, request: Request) -> JSONResponse:
         raise HTTPException(status_code=401, detail=f"PIN salah. Sisa percobaan: {remaining}.")
     _clear_unlock_failures(ip)
     token = _create_session()
+    is_cloud = os.environ.get("SAHAMBOT_CLOUD", "").strip().lower() in ("1", "true", "yes", "on")
+    is_https = (
+        request.url.scheme == "https"
+        or request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower() == "https"
+    )
     resp = JSONResponse({"ok": True})
     resp.set_cookie(
         _AUTH_COOKIE,
         token,
         max_age=_SESSION_TTL_S,
         httponly=True,
-        samesite="lax",
+        samesite="none" if (is_cloud and is_https) else "lax",
+        secure=bool(is_cloud and is_https),
     )
     return resp
 
@@ -664,9 +701,69 @@ async def health() -> dict[str, Any]:
         "stockbit_mcp": stockbit_bridge.is_enabled(),
         "eodhd_fallback": bool(os.environ.get("EODHD_API_KEY", "").strip()),
         "vendor_offline_ready": vendor_ok,
+        "pwa_ready": (STATIC_DIR / "sw.js").is_file(),
         "pro_analyzer": True,
         "data_health": dh_info,
     }
+
+
+class PendingOrderIn(BaseModel):
+    chat_id: str = dh.DESKTOP_CHAT_ID
+    ticker: str
+    side: str = "BELI"
+    lots: int = 1
+    price: float
+    validity: str = "UNVERIFIED"
+    placed_date: str | None = None
+    gtd_date: str | None = None
+    note: str = ""
+
+
+@app.get("/api/orders")
+async def get_pending_orders(chat_id: str = Query(dh.DESKTOP_CHAT_ID)) -> dict[str, Any]:
+    """Daftar antrean order manual + evaluasi validitas DAY/GTC/GTD/Bracket 180h (Aturan 6 & 9)."""
+    items = await asyncio.to_thread(store_portfolio.list_pending_orders, chat_id)
+    now_wib = marketcal.now_wib()
+    after_close = (now_wib.hour * 60 + now_wib.minute) >= 16 * 60 + 15
+    enriched: list[dict[str, Any]] = []
+    for it in items:
+        ev = jurnalmod.evaluate_order_validity(
+            it.get("validity"),
+            it.get("placed_date") or now_wib.date().isoformat(),
+            today=now_wib.date(),
+            gtd_date=it.get("gtd_date"),
+            after_close=after_close,
+        )
+        enriched.append({**it, "audit": ev})
+    return _json_safe({"ok": True, "total": len(enriched), "items": enriched})
+
+
+@app.post("/api/orders")
+async def create_pending_order(body: PendingOrderIn) -> dict[str, Any]:
+    try:
+        rec = await asyncio.to_thread(
+            store_portfolio.save_pending_order,
+            body.chat_id,
+            ticker=body.ticker,
+            side=body.side,
+            lots=body.lots,
+            price=body.price,
+            validity=body.validity,
+            placed_date=body.placed_date,
+            gtd_date=body.gtd_date,
+            note=body.note,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    return _json_safe({"ok": True, "order": rec})
+
+
+@app.delete("/api/orders/{order_id}")
+async def remove_pending_order(order_id: int, chat_id: str = Query(dh.DESKTOP_CHAT_ID)) -> dict[str, Any]:
+    ok = await asyncio.to_thread(store_portfolio.delete_pending_order, chat_id, order_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Order tidak ditemukan.")
+    return {"ok": True, "deleted_id": order_id}
 
 
 @app.get("/api/universe")

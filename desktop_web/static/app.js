@@ -2869,8 +2869,87 @@ async function bootAppData() {
         dot.className = `w-2 h-2 rounded-full ${d.stockbit_mcp ? 'bg-emerald-400 pulse-dot' : 'bg-slate-600'}`;
         txt.textContent = d.stockbit_mcp ? 'Stockbit MCP: Live' : 'Stockbit MCP: Off';
       }
+      if (d.data_health) renderHealthBanner(d.data_health);
     })
     .catch(() => {});
+}
+
+let _deferredPwaPrompt = null;
+
+function renderHealthBanner(dh) {
+  const banner = document.getElementById('data-health-banner');
+  const txtEl = document.getElementById('data-health-text');
+  const scanBtn = document.getElementById('data-health-scan-btn');
+  if (!banner || !txtEl || !dh) return;
+  const msgs = [];
+  if (dh.is_stale && dh.warnings && dh.warnings.length) {
+    msgs.push(dh.warnings[0]);
+  }
+  if (dh.close_status && dh.close_status.phase === 'provisional_close') {
+    msgs.push(`Harga ${dh.close_status.label} — tunggu close final pasca 16:20 WIB untuk sinyal tipis.`);
+  }
+  if (dh.ic_drift && dh.ic_drift.is_drifting && dh.ic_drift.reason) {
+    msgs.push(dh.ic_drift.reason);
+  }
+  if (dh.arb_window_warning && !msgs.some(m => m.includes('ARA/ARB'))) {
+    msgs.push(dh.arb_window_warning);
+  }
+  if (!msgs.length) {
+    banner.classList.add('hidden');
+    return;
+  }
+  txtEl.textContent = msgs.join(' · ');
+  txtEl.title = msgs.join('\n');
+  if (scanBtn) {
+    scanBtn.classList.toggle('hidden', !dh.is_stale);
+  }
+  banner.classList.remove('hidden');
+  if (window.lucide) lucide.createIcons();
+}
+
+function triggerFastScanFromBanner() {
+  switchTab('sinyal');
+  if (typeof triggerScan === 'function') {
+    triggerScan('fast');
+  }
+}
+
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  _deferredPwaPrompt = e;
+  const btn = document.getElementById('btn-install-pwa');
+  if (btn) {
+    btn.classList.remove('hidden');
+    btn.classList.add('flex');
+  }
+});
+
+window.addEventListener('appinstalled', () => {
+  _deferredPwaPrompt = null;
+  const btn = document.getElementById('btn-install-pwa');
+  if (btn) {
+    btn.classList.add('hidden');
+    btn.classList.remove('flex');
+  }
+  if (typeof showToast === 'function') showToast('SahamBot berhasil diinstall sebagai aplikasi!', 'ok');
+});
+
+async function triggerPwaInstall() {
+  if (!_deferredPwaPrompt) {
+    if (typeof showToast === 'function') showToast('Gunakan menu browser "Add to Home Screen" untuk install di HP.', 'info');
+    return;
+  }
+  _deferredPwaPrompt.prompt();
+  try {
+    await _deferredPwaPrompt.userChoice;
+  } catch (_) {}
+  _deferredPwaPrompt = null;
+}
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
 }
 
 document.getElementById('pin-unlock-input')?.addEventListener('keydown', (e) => {

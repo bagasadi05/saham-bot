@@ -1,0 +1,58 @@
+name: Deploy to Hugging Face Space
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  sync-hf-space:
+    runs-on: ubuntu-latest
+    # Hanya berjalan bila kedua Secret GitHub (HF_TOKEN & HF_SPACE_ID) sudah diisi
+    if: ${{ secrets.HF_TOKEN != '' && secrets.HF_SPACE_ID != '' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare Hugging Face Space bundle (Gradio SDK Free -> FastAPI PWA)
+        run: |
+          rm -rf /tmp/hf_bundle
+          mkdir -p /tmp/hf_bundle
+          cp app.py config.py backtest.py backtest_real.py /tmp/hf_bundle/
+          cp -r core desktop_web data tools /tmp/hf_bundle/
+
+          # Requirements untuk HF Spaces (tambahkan fastapi & uvicorn di atas requirements.txt)
+          cp requirements.txt /tmp/hf_bundle/requirements.txt
+          printf "\nfastapi>=0.115,<1\nuvicorn[standard]>=0.30,<1\n" >> /tmp/hf_bundle/requirements.txt
+
+          # Frontmatter resmi HF Spaces (SDK Gradio Free tier, Python 3.12, port 7860)
+          cat <<'EOF' > /tmp/hf_bundle/README.md
+          ---
+          title: SahamBot Terminal BEI
+          emoji: 📈
+          colorFrom: blue
+          colorTo: green
+          sdk: gradio
+          sdk_version: 5.29.0
+          python_version: 3.12
+          app_file: app.py
+          app_port: 7860
+          pinned: false
+          ---
+
+          # SahamBot — Terminal Analisis BEI (Web/PWA)
+          Disinkronkan otomatis dari GitHub (`main`). Pastikan Secret `SAHAMBOT_WEB_PIN` terisi di Settings Space.
+          EOF
+
+      - name: Push bundle to Hugging Face Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE_ID: ${{ secrets.HF_SPACE_ID }}
+        run: |
+          cd /tmp/hf_bundle
+          git init -b main
+          git config user.name "SahamBot Deploy Bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A
+          git commit -m "deploy: sync SahamBot Web/PWA from GitHub (${{ github.sha }})"
+          git push --force "https://user:${HF_TOKEN}@huggingface.co/spaces/${HF_SPACE_ID}" main

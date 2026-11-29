@@ -1,0 +1,57 @@
+# SahamBot Web / PWA Terminal (untuk Android & Browser — siap Free Cloud)
+# Cocok untuk:
+#   - Render.com Free (512 MB RAM): default SKIP_MODEL=1 (hemat RAM, lexicon F1 100% gold)
+#   - Hugging Face Spaces Free (16 GB RAM, 2 vCPU): bisa pakai SKIP_MODEL=1 (build cepat)
+#     atau --build-arg SKIP_MODEL=0 (ONNX/PyTorch indo-roBERTa lokal)
+#   - Koyeb / Railway / Fly.io / Oracle Cloud Always Free
+FROM python:3.12-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    TZ=Asia/Jakarta \
+    PORT=7860 \
+    SAHAMBOT_CLOUD=1 \
+    SAHAMBOT_LAN=1 \
+    SAHAMBOT_LOCAL_ONLY=1 \
+    SAHAMBOT_LOCAL_MODEL=/app/models/indo-fin-roberta
+
+# SKIP_MODEL=1 (default) agar muat nyaman di free tier 512 MB RAM & build < 2 menit.
+ARG SKIP_MODEL=1
+
+WORKDIR /app
+
+# Dependensi inti + FastAPI/Uvicorn untuk antarmuka Web/PWA
+COPY requirements.txt requirements-ml.txt download_model.py ./
+RUN pip install -r requirements.txt "fastapi>=0.115,<1" "uvicorn[standard]>=0.30,<1" \
+    && if [ "$SKIP_MODEL" = "1" ]; then \
+         echo "SKIP_MODEL=1 -> mode hemat RAM (lexicon sentimen)"; \
+       else \
+         pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.5,<3" \
+         && pip install -r requirements-ml.txt \
+         && python download_model.py; \
+       fi
+
+# Kode aplikasi Web/PWA & domain inti
+COPY config.py backtest.py backtest_real.py ./
+COPY core/ ./core/
+COPY desktop_web/ ./desktop_web/
+COPY data/ ./data/
+COPY tools/ ./tools/
+
+# User non-root (UID 1000 — kompatibel dengan Hugging Face Spaces & Render)
+RUN useradd -m -u 1000 appuser \
+    && mkdir -p /app/data /app/temp /app/temp/cache /app/models \
+    && chown -R appuser:appuser /app
+USER appuser
+
+ENV STORE_DB=/app/data/store.db \
+    STORE_FILE=/app/data/store.json \
+    TMP_DIR=/app/temp \
+    SAHAMBOT_CACHE=/app/temp/cache
+
+EXPOSE 7860
+
+HEALTHCHECK --interval=1m --timeout=10s --start-period=30s --retries=3 \
+    CMD python -c "import os,urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"PORT\",\"7860\")}/api/health', timeout=5)"
+
+CMD ["sh", "-c", "uvicorn desktop_web.api:app --host 0.0.0.0 --port ${PORT:-7860} --proxy-headers --forwarded-allow-ips='*'"]

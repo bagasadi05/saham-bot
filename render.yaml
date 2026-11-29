@@ -1,0 +1,25 @@
+# Blueprint 1-Klik Render.com Free Tier — SahamBot Web/PWA Android
+# Dokumentasi lengkap: docs/deploy_free.md
+services:
+  - type: web
+    name: sahambot-web
+    runtime: docker
+    dockerfilePath: ./Dockerfile.web
+    plan: free
+    region: singapore
+    healthCheckPath: /api/health
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: TZ
+        value: Asia/Jakarta
+      - key: SAHAMBOT_CLOUD
+        value: "1"
+      - key: SAHAMBOT_LAN
+        value: "1"
+      - key: SAHAMBOT_LOCAL_ONLY
+        value: "1"
+      - key: SAHAMBOT_WEB_PIN
+        sync: false  # Isi PIN pribadi 4-8 digit saat deploy di dashboard Render!
+      - key: EODHD_API_KEY
+        sync: false  # Opsional: fallback harga BEI selain Yahoo Finance

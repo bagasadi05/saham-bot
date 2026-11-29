@@ -2,8 +2,9 @@
 <html lang="id" class="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#050811" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="/manifest.json" />
@@ -16,7 +17,7 @@
   <script src="/static/vendor/qrcode.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=20261128c" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261129a" />
 </head>
 <body class="h-screen flex flex-col overflow-hidden select-none">
   <a href="#main-content" class="skip-link visually-hidden">Lewati ke konten utama</a>
@@ -72,6 +73,12 @@
           class="w-40 lg:w-56 pl-8 pr-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700/80 text-xs mono text-slate-100 placeholder-slate-500 focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500/40 transition" />
       </div>
 
+      <button id="btn-install-pwa" onclick="triggerPwaInstall()" title="Install SahamBot sebagai Aplikasi (PWA Android/Desktop)"
+        class="hidden items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 transition cursor-pointer">
+        <i data-lucide="download" class="w-3.5 h-3.5"></i>
+        <span class="hidden sm:inline">Install App</span>
+      </button>
+
       <button onclick="openMobileModal()" title="Buka di HP (QR Code & PIN Akses)"
         class="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-700/80 bg-slate-900 text-xs font-medium text-sky-300 hover:bg-slate-800 transition cursor-pointer">
         <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
@@ -111,6 +118,18 @@
       </button>
     </div>
   </header>
+
+  <!-- DATA HEALTH / STALE / DRIFT BANNER (Fase 6 + Aturan 7 & 9) -->
+  <div id="data-health-banner" role="alert" class="hidden shrink-0 px-4 py-2 border-b border-amber-500/35 bg-amber-950/55 text-amber-100 text-xs flex flex-wrap items-center justify-between gap-2 z-20">
+    <div class="flex items-center gap-2 min-w-0">
+      <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-400 shrink-0"></i>
+      <span id="data-health-text" class="truncate"></span>
+    </div>
+    <div class="flex items-center gap-2 shrink-0">
+      <button id="data-health-scan-btn" onclick="triggerFastScanFromBanner()" class="hidden px-2.5 py-1 rounded-md bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/40 text-amber-100 text-[11px] font-semibold cursor-pointer">Scan Cepat</button>
+      <button onclick="document.getElementById('data-health-banner').classList.add('hidden')" aria-label="Tutup peringatan" class="px-1.5 py-0.5 rounded hover:bg-amber-500/20 text-amber-200 cursor-pointer">✕</button>
+    </div>
+  </div>
 
   <!-- MAIN SHELL: SIDEBAR + CONTENT -->
   <div class="flex flex-1 min-h-0 overflow-hidden relative">
@@ -1168,6 +1187,6 @@
     });
   };
 </script>
-<script src="/static/app.js?v=20261128c"></script>
+<script src="/static/app.js?v=20261129a"></script>
 </body>
 </html>

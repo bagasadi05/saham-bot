@@ -194,3 +194,11 @@ body.compact-ui .glass-card {
     animation: shimmer 1.4s infinite linear;
   }
 }
+
+/* Android PWA gesture bar safe-area */
+@supports (padding-bottom: env(safe-area-inset-bottom)) {
+  nav.lg\:hidden.fixed.bottom-0 {
+    padding-bottom: env(safe-area-inset-bottom);
+    height: calc(3.5rem + env(safe-area-inset-bottom));
+  }
+}
