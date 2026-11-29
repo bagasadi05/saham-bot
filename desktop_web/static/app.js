@@ -66,11 +66,11 @@ function renderRecentTickers() {
   const list = getRecentTickers();
   const wrap = document.getElementById('recent-tickers-wrap');
   if (wrap) {
-    wrap.innerHTML = list.map(t => `<button onclick="openCek('${esc(t)}')" class="px-2 py-1 rounded-md bg-slate-900/90 hover:bg-sky-500/20 border border-slate-800 hover:border-sky-500/40 mono text-[11px] text-slate-300 hover:text-sky-300 transition cursor-pointer">${esc(t)}</button>`).join('');
+    wrap.innerHTML = list.map(t => `<button data-x="${esc(t)}" onclick="openCek(this.dataset.x)" class="px-2 py-1 rounded-md bg-slate-900/90 hover:bg-sky-500/20 border border-slate-800 hover:border-sky-500/40 mono text-[11px] text-slate-300 hover:text-sky-300 transition cursor-pointer">${esc(t)}</button>`).join('');
   }
   const cmdWrap = document.getElementById('cmd-tickers');
   if (cmdWrap) {
-    cmdWrap.innerHTML = list.map(t => `<button onclick="closeCmdPalette();openCek('${esc(t)}')" class="px-2.5 py-1 rounded-md bg-slate-900 hover:bg-sky-600/30 border border-slate-700 mono text-xs text-sky-300 cursor-pointer transition">${esc(t)}</button>`).join('');
+    cmdWrap.innerHTML = list.map(t => `<button data-x="${esc(t)}" onclick="closeCmdPalette();openCek(this.dataset.x)" class="px-2.5 py-1 rounded-md bg-slate-900 hover:bg-sky-600/30 border border-slate-700 mono text-xs text-sky-300 cursor-pointer transition">${esc(t)}</button>`).join('');
   }
 }
 
@@ -126,9 +126,9 @@ function renderCekDropdown(query) {
           <span class="mono text-xs font-bold text-sky-300">${esc(s.code)}</span>
           ${s.syariah ? '<span class="px-1 py-0.2 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-bold">ISSI</span>' : ''}
         </div>
-        <div class="text-[11px] text-slate-300 truncate">${s.name || s.code}</div>
+        <div class="text-[11px] text-slate-300 truncate">${esc(s.name || s.code)}</div>
       </div>
-      <span class="text-[10px] text-slate-500 shrink-0 max-w-[95px] truncate">${s.sector || s.board || ''}</span>
+      <span class="text-[10px] text-slate-500 shrink-0 max-w-[95px] truncate">${esc(s.sector || s.board || '')}</span>
     </button>`).join('');
 }
 
@@ -230,10 +230,10 @@ async function openMobileModal() {
     } else {
       wrap.innerHTML = urls.map(u => `<div class="p-2.5 rounded-lg bg-slate-900/90 border border-slate-800 flex items-center justify-between gap-2">
         <div class="min-w-0">
-          <div class="text-[10px] text-slate-400">${u.label}</div>
+          <div class="text-[10px] text-slate-400">${esc(u.label)}</div>
           <div class="mono text-xs font-bold text-sky-300 truncate">${u.url}</div>
         </div>
-        <button onclick="navigator.clipboard.writeText('${u.url}');showToast('URL disalin')" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200 cursor-pointer shrink-0">Salin</button>
+        <button data-x="${esc(u.url)}" onclick="navigator.clipboard.writeText(this.dataset.x);showToast('URL disalin')" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200 cursor-pointer shrink-0">Salin</button>
       </div>`).join('');
     }
     if (qrEl) {
@@ -545,7 +545,7 @@ async function loadMarket() {
         const pct = Number(s.pct || 0);
         const w = Math.max(4, Math.abs(pct) / maxAbs * 100);
         const pos = pct >= 0;
-        return `<div onclick="jumpSector('${s.name.replace(/'/g, "\\'")}')" class="group flex items-center gap-3 px-2.5 py-1.5 rounded-lg hover:bg-slate-800/70 transition cursor-pointer">
+        return `<div data-sector="${esc(s.name)}" onclick="jumpSector(this.dataset.sector)" class="group flex items-center gap-3 px-2.5 py-1.5 rounded-lg hover:bg-slate-800/70 transition cursor-pointer">
           <div class="w-40 text-xs text-slate-200 truncate group-hover:text-sky-300">${esc(s.name)}${s.n ? ` <span class="text-slate-500">(${s.n})</span>` : ''}</div>
           <div class="flex-1 h-2 bg-slate-800/90 rounded-full overflow-hidden">
             <div class="h-full rounded-full ${pos ? 'bg-emerald-500' : 'bg-rose-500'}" style="width:${w}%"></div>
@@ -565,7 +565,7 @@ async function loadMarket() {
       document.getElementById('top-picks-sub').textContent = tp.quality_filtered
         ? 'Sinyal BELI + Fundamental Sehat (tertinggi dari snapshot /scan) · klik untuk bedah'
         : 'Sinyal BELI terkuat dari snapshot /scan terbaru · klik untuk bedah';
-      document.getElementById('top-picks-grid').innerHTML = tp.rows.map(r => `<div onclick="openCek('${esc(r.ticker)}')" class="rounded-lg bg-slate-900/80 border border-slate-800 hover:border-emerald-500/50 p-3 cursor-pointer transition space-y-1">
+      document.getElementById('top-picks-grid').innerHTML = tp.rows.map(r => `<div data-x="${esc(r.ticker)}" onclick="openCek(this.dataset.x)" class="rounded-lg bg-slate-900/80 border border-slate-800 hover:border-emerald-500/50 p-3 cursor-pointer transition space-y-1">
         <div class="flex items-center justify-between"><span class="mono font-bold text-white text-sm">${esc(r.ticker)}</span><span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-300">Rank ${r.rel_pct != null ? Math.round(r.rel_pct) : '—'}%</span></div>
         <div class="text-[11px] text-slate-400 truncate">${esc(r.sector || '—')}</div>
         <div class="flex items-baseline justify-between pt-1"><span class="mono text-xs font-semibold text-slate-100">${fmtRp(r.price)}</span><span class="mono text-[11px] ${(r.ret1d||0)>=0?'text-emerald-400':'text-rose-400'}">${fmtPct(r.ret1d)}</span></div>
@@ -585,7 +585,7 @@ async function loadMarket() {
         const tag = sc >= 0.25 ? ['POSITIF', 'bg-emerald-500/15 text-emerald-400'] : (sc <= -0.25 ? ['NEGATIF', 'bg-rose-500/15 text-rose-400'] : ['NETRAL', 'bg-slate-800 text-slate-400']);
         return `<div class="p-2.5 rounded-lg bg-slate-900/70 border border-slate-800/80 flex items-start gap-2.5">
           <span class="shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded ${tag[1]}">${tag[0]}</span>
-          <span class="text-xs text-slate-200 leading-snug">${it.title || ''}</span>
+          <span class="text-xs text-slate-200 leading-snug">${esc(it.title || '')}</span>
         </div>`;
       }).join('');
     } else {
@@ -629,7 +629,7 @@ async function loadWatchlist() {
       tb.innerHTML = `<tr><td colspan="11" class="px-4 py-12 text-center text-slate-500">Watchlist kosong. Tambahkan kode saham (mis. BBCA) di atas.</td></tr>`;
       return;
     }
-    tb.innerHTML = d.rows.map(r => `<tr onclick="openCek('${esc(r.ticker)}')" class="hover:bg-slate-800/50 transition cursor-pointer">
+    tb.innerHTML = d.rows.map(r => `<tr data-x="${esc(r.ticker)}" onclick="openCek(this.dataset.x)" class="hover:bg-slate-800/50 transition cursor-pointer">
       <td class="px-4 py-3 mono font-bold text-white">${esc(r.ticker)}</td>
       <td class="px-3 py-3 text-slate-400">${esc(r.sector || '—')}</td>
       <td class="px-3 py-3 text-right mono text-slate-100">${fmtNum(r.price)}</td>
@@ -641,7 +641,7 @@ async function loadWatchlist() {
       <td class="px-3 py-3 text-right mono text-emerald-300">${fmtNum(r.tp)}</td>
       <td class="px-3 py-3 text-slate-400 max-w-xs truncate">${san(r.reason || '—')}</td>
       <td class="px-3 py-3 text-right" onclick="event.stopPropagation()">
-        <button onclick="removeWatch('${esc(r.ticker)}')" class="text-rose-400 hover:text-rose-300 text-xs cursor-pointer">Hapus</button>
+        <button data-x="${esc(r.ticker)}" onclick="removeWatch(this.dataset.x)" class="text-rose-400 hover:text-rose-300 text-xs cursor-pointer">Hapus</button>
       </td>
     </tr>`).join('');
   } finally { setRefreshing(false); }
@@ -725,7 +725,7 @@ function renderSinyalRows() {
     const pgCls = pg === 'A+' || pg === 'A' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/35'
       : (pg === 'B' ? 'bg-sky-500/20 text-sky-300' : (pg === 'C' ? 'bg-amber-500/20 text-amber-300' : 'bg-rose-500/20 text-rose-300'));
     const pgBadge = pg ? `<span class="ml-1 px-1.5 py-0.5 rounded text-[9px] font-bold ${pgCls}" title="Skor Presisi ${r.precision_score ?? '—'}/100 · ${esc(r.precision_note || '')}">${esc(pg)}</span>` : '';
-    return `<tr onclick="openCek('${esc(r.ticker)}')" class="hover:bg-slate-800/50 transition cursor-pointer">
+    return `<tr data-x="${esc(r.ticker)}" onclick="openCek(this.dataset.x)" class="hover:bg-slate-800/50 transition cursor-pointer">
       <td class="px-4 py-2.5 mono font-bold text-white"><span class="inline-flex items-center gap-1.5"><span>${esc(r.ticker)}</span>${r.syariah ? '<span class="px-1 py-0.2 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-bold">ISSI</span>' : ''}</span></td>
       <td class="px-3 py-2.5 text-slate-300 truncate max-w-[180px]">${esc(r.name || '—')}</td>
       <td class="px-3 py-2.5 text-slate-400">${esc(r.sector || '—')}</td>
@@ -948,8 +948,8 @@ async function loadPaket() {
         <span>Biaya: <b class="mono text-white">${fmtRp(p.buy_cost || p.value)}</b></span>
       </div>
       <div class="flex gap-2 pt-1">
-        <button onclick="openCek('${esc(p.ticker)}')" class="flex-1 py-1.5 rounded-lg border border-slate-700 text-xs text-slate-200 hover:bg-slate-800 cursor-pointer">Detail</button>
-        <button onclick="prefillExec('${esc(p.ticker)}', ${p.entry||0}, ${p.lots||1})" class="flex-1 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer">Catat Beli</button>
+        <button data-x="${esc(p.ticker)}" onclick="openCek(this.dataset.x)" class="flex-1 py-1.5 rounded-lg border border-slate-700 text-xs text-slate-200 hover:bg-slate-800 cursor-pointer">Detail</button>
+        <button data-x="${esc(p.ticker)}" onclick="prefillExec(this.dataset.x, ${p.entry||0}, ${p.lots||1})" class="flex-1 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer">Catat Beli</button>
       </div>
     </div>`;
       }).join('');
@@ -963,7 +963,7 @@ async function loadPaket() {
         <thead class="text-[10px] uppercase text-slate-500 border-b border-slate-800">
           <tr><th class="py-2 pr-3">Kode</th><th class="py-2 pr-3">Sektor</th><th class="py-2 pr-3 text-right">Harga</th><th class="py-2 pr-3 text-right">Rank%</th><th class="py-2 pr-3 text-right">Min. 1 Lot</th><th class="py-2 text-right">Est. Modal Ideal</th></tr>
         </thead>
-        <tbody class="divide-y divide-slate-800/50">${near.map(n => `<tr onclick="openCek('${esc(n.ticker)}')" class="hover:bg-slate-800/50 cursor-pointer">
+        <tbody class="divide-y divide-slate-800/50">${near.map(n => `<tr data-x="${esc(n.ticker)}" onclick="openCek(this.dataset.x)" class="hover:bg-slate-800/50 cursor-pointer">
           <td class="py-2 pr-3 mono font-bold text-sky-300">${esc(n.ticker)}${n.syariah ? ' <span class="px-1 rounded bg-emerald-500/20 text-emerald-300 text-[9px]">ISSI</span>' : ''}</td>
           <td class="py-2 pr-3 text-slate-400">${esc(n.sector || '—')}</td>
           <td class="py-2 pr-3 text-right mono text-slate-100">${fmtRp(n.price)}</td>
@@ -1083,7 +1083,7 @@ async function loadPortfolioRecentExecs() {
       const isBuy = (ex.side || '').toUpperCase() === 'BELI';
       const sideTxt = esc(ex.side || '');
       const tkr = esc(ex.ticker || '');
-      return `<tr onclick="openCek('${tkr}')" class="hover:bg-slate-800/50 cursor-pointer">
+      return `<tr data-x="${esc(tkr)}" onclick="openCek(this.dataset.x)" class="hover:bg-slate-800/50 cursor-pointer">
         <td class="px-4 py-2 mono text-slate-400">${esc(ex.trade_date || '—')}</td>
         <td class="px-3 py-2 mono font-bold text-white">${tkr}</td>
         <td class="px-3 py-2 text-center"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isBuy ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}">${sideTxt}</span></td>
@@ -1092,7 +1092,7 @@ async function loadPortfolioRecentExecs() {
         <td class="px-3 py-2 text-right mono text-slate-200">${fmtRp(val)}</td>
         <td class="px-3 py-2 text-right mono ${(ex.net_pnl||0)>=0?'text-emerald-400':'text-rose-400'}">${ex.net_pnl != null ? fmtRp(ex.net_pnl) : '—'}</td>
         <td class="px-3 py-2 text-right" onclick="event.stopPropagation()">
-          <button onclick="deleteExecution(${Number(ex.id)}, '${tkr}', '${sideTxt}', ${Number(ex.lots || 0)}, ${Number(ex.exec_price || 0)})" class="px-2 py-0.5 rounded border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/25 text-rose-300 text-[11px] font-semibold cursor-pointer" title="Hapus inputan ini jika salah catat">Hapus</button>
+          <button data-x="${esc(tkr)}" onclick="deleteExecution(${Number(ex.id)}, this.dataset.x, '${sideTxt}', ${Number(ex.lots || 0)}, ${Number(ex.exec_price || 0)})" class="px-2 py-0.5 rounded border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/25 text-rose-300 text-[11px] font-semibold cursor-pointer" title="Hapus inputan ini jika salah catat">Hapus</button>
         </td>
       </tr>`;
     }).join('');
@@ -1193,7 +1193,7 @@ async function loadPortfolio() {
         const tkr = esc(r.ticker);
         const slSub = adv.distSlPct != null ? `${adv.distSlPct.toFixed(1)}%` : '';
         const tpSub = adv.distTpPct != null ? `+${adv.distTpPct.toFixed(1)}%` : '';
-        return `<tr onclick="openCek('${tkr}')" class="hover:bg-slate-800/50 cursor-pointer">
+        return `<tr data-x="${esc(tkr)}" onclick="openCek(this.dataset.x)" class="hover:bg-slate-800/50 cursor-pointer">
           <td class="px-4 py-3 mono font-bold text-white">${tkr}</td>
           <td class="px-3 py-3 text-right mono">${r.lots}</td>
           <td class="px-3 py-3 text-right mono">${fmtNum(r.avg_price)}${adv.bep ? `<div class="text-[10px] text-slate-500">BEP ${fmtNum(adv.bep)}</div>` : ''}</td>
@@ -1206,8 +1206,8 @@ async function loadPortfolio() {
           <td class="px-3 py-3 text-slate-400 truncate max-w-xs" title="${esc(adv.note)}">${esc((r.reasons||[]).slice(0,2).join('; ') || adv.note)}</td>
           <td class="px-3 py-3 text-right whitespace-nowrap" onclick="event.stopPropagation()">
             <div class="inline-flex items-center gap-1.5">
-              <button onclick="prefillSell('${tkr}', ${Number(r.price||r.avg_price||0)}, ${Number(r.lots||1)})" class="px-2.5 py-1 rounded-md bg-rose-600/80 hover:bg-rose-500 text-white text-[11px] font-semibold cursor-pointer">Jual</button>
-              <button onclick="deletePortfolioPosition('${tkr}', ${Number(r.lots||0)})" class="px-2 py-1 rounded-md border border-slate-700 hover:border-rose-500/60 hover:bg-rose-500/15 text-slate-400 hover:text-rose-300 text-[11px] cursor-pointer" title="Hapus posisi salah input">Hapus</button>
+              <button data-x="${esc(tkr)}" onclick="prefillSell(this.dataset.x, ${Number(r.price||r.avg_price||0)}, ${Number(r.lots||1)})" class="px-2.5 py-1 rounded-md bg-rose-600/80 hover:bg-rose-500 text-white text-[11px] font-semibold cursor-pointer">Jual</button>
+              <button data-x="${esc(tkr)}" onclick="deletePortfolioPosition(this.dataset.x, ${Number(r.lots||0)})" class="px-2 py-1 rounded-md border border-slate-700 hover:border-rose-500/60 hover:bg-rose-500/15 text-slate-400 hover:text-rose-300 text-[11px] cursor-pointer" title="Hapus posisi salah input">Hapus</button>
             </div>
           </td>
         </tr>`;
@@ -1341,7 +1341,7 @@ async function loadJurnal() {
         const isBuy = (ex.side || '').toUpperCase() === 'BELI';
         const tkr = esc(ex.ticker || '');
         const sideTxt = esc(ex.side || '');
-        return `<tr onclick="openCek('${tkr}')" class="hover:bg-slate-800/50 cursor-pointer">
+        return `<tr data-x="${esc(tkr)}" onclick="openCek(this.dataset.x)" class="hover:bg-slate-800/50 cursor-pointer">
           <td class="px-4 py-2.5 mono text-slate-400">${esc(ex.trade_date || '—')}</td>
           <td class="px-3 py-2.5 mono font-bold text-white">${tkr}</td>
           <td class="px-3 py-2.5 text-center"><span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${isBuy ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}">${sideTxt}</span></td>
@@ -1351,7 +1351,7 @@ async function loadJurnal() {
           <td class="px-3 py-2.5 text-right mono ${(ex.net_pnl||0)>=0?'text-emerald-400':'text-rose-400'}">${ex.net_pnl != null ? fmtRp(ex.net_pnl) : '—'}</td>
           <td class="px-3 py-2.5 text-slate-400">${esc(ex.source || '—')}</td>
           <td class="px-3 py-2.5 text-right" onclick="event.stopPropagation()">
-            <button onclick="deleteExecution(${Number(ex.id)}, '${tkr}', '${sideTxt}', ${Number(ex.lots || 0)}, ${Number(ex.exec_price || 0)})" class="px-2.5 py-1 rounded border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/25 text-rose-300 text-[11px] font-semibold cursor-pointer" title="Hapus inputan salah catat">Hapus</button>
+            <button data-x="${esc(tkr)}" onclick="deleteExecution(${Number(ex.id)}, this.dataset.x, '${sideTxt}', ${Number(ex.lots || 0)}, ${Number(ex.exec_price || 0)})" class="px-2.5 py-1 rounded border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/25 text-rose-300 text-[11px] font-semibold cursor-pointer" title="Hapus inputan salah catat">Hapus</button>
           </td>
         </tr>`;
       }).join('');
@@ -1466,12 +1466,12 @@ async function loadCek() {
       const brPills = Object.entries({
         NIM: br.nim_pct, 'NPF Gross': br.npf_gross_pct, 'NPF Net': br.npf_net_pct,
         CAR: br.car_pct, CASA: br.casa_pct, ROE: br.roe_pct,
-      }).filter(([, val]) => val != null).map(([k, val]) => `<span class="px-2 py-0.5 rounded bg-slate-900/90 border border-slate-700 mono text-[11px] text-sky-300">${k}: <b>${val}%</b></span>`).join('');
-      const flgHtml = (ov.corp_action_flags || []).map(f => `<div>⚠️ <b>Aksi Korporasi / Risiko:</b> ${f}</div>`).join('');
-      corpChunks.push(`<div class="flex flex-wrap items-center justify-between gap-2"><span class="font-bold text-rose-300">Catatan Khusus Emiten (${ov.as_of || 'Lokal'})</span><span class="text-[11px] text-slate-400">${ov.source || ''}</span></div>${flgHtml}${brPills ? `<div class="flex flex-wrap gap-1.5 pt-1">${brPills}</div>` : ''}`);
+      }).filter(([, val]) => val != null).map(([k, val]) => `<span class="px-2 py-0.5 rounded bg-slate-900/90 border border-slate-700 mono text-[11px] text-sky-300">${esc(k)}: <b>${esc(val)}%</b></span>`).join('');
+      const flgHtml = (ov.corp_action_flags || []).map(f => `<div>⚠️ <b>Aksi Korporasi / Risiko:</b> ${esc(f)}</div>`).join('');
+      corpChunks.push(`<div class="flex flex-wrap items-center justify-between gap-2"><span class="font-bold text-rose-300">Catatan Khusus Emiten (${esc(ov.as_of || 'Lokal')})</span><span class="text-[11px] text-slate-400">${esc(ov.source || '')}</span></div>${flgHtml}${brPills ? `<div class="flex flex-wrap gap-1.5 pt-1">${brPills}</div>` : ''}`);
     }
     if (newsAlerts.length) {
-      corpChunks.push(newsAlerts.map(a => `<div class="flex items-start gap-2 pt-1 border-t border-rose-500/20"><span class="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-bold ${a.severity==='danger'?'bg-rose-500/25 text-rose-200':'bg-amber-500/25 text-amber-200'}">${a.category}</span><div><div class="text-slate-100">${a.headline}</div><div class="text-[11px] text-slate-400">${a.note}</div></div></div>`).join(''));
+      corpChunks.push(newsAlerts.map(a => `<div class="flex items-start gap-2 pt-1 border-t border-rose-500/20"><span class="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-bold ${a.severity==='danger'?'bg-rose-500/25 text-rose-200':'bg-amber-500/25 text-amber-200'}">${esc(a.category)}</span><div><div class="text-slate-100">${esc(a.headline)}</div><div class="text-[11px] text-slate-400">${esc(a.note)}</div></div></div>`).join(''));
     }
     if (corpChunks.length) {
       corpEl.classList.remove('hidden');
@@ -1515,7 +1515,7 @@ async function loadCek() {
     // Peer Se-Sektor Chips
     const peers = d.peers || [];
     document.getElementById('cek-peers').innerHTML = peers.length
-      ? `<span class="text-slate-500 mr-1">Peer:</span>` + peers.map(p => `<button onclick="openCek('${p}')" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-sky-600/40 text-sky-300 mono cursor-pointer transition">${p}</button>`).join('')
+      ? `<span class="text-slate-500 mr-1">Peer:</span>` + peers.map(p => `<button data-t="${esc(p)}" onclick="openCek(this.dataset.t)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-sky-600/40 text-sky-300 mono cursor-pointer transition">${esc(p)}</button>`).join('')
       : '';
 
     // Berita Emiten
@@ -1527,9 +1527,9 @@ async function loadCek() {
       ? nList.slice(0, 8).map(it => {
           const sc = it.sent || 0;
           const tag = sc >= 0.25 ? ['POSITIF', 'bg-emerald-500/15 text-emerald-400'] : (sc <= -0.25 ? ['NEGATIF', 'bg-rose-500/15 text-rose-400'] : ['NETRAL', 'bg-slate-800 text-slate-400']);
-          return `<div class="p-2.5 rounded-lg bg-slate-900/70 border border-slate-800/80 flex items-start gap-2.5"><span class="shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded ${tag[1]}">${tag[0]}</span><span class="text-slate-200 leading-snug">${it.title || ''}</span></div>`;
+          return `<div class="p-2.5 rounded-lg bg-slate-900/70 border border-slate-800/80 flex items-start gap-2.5"><span class="shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded ${tag[1]}">${tag[0]}</span><span class="text-slate-200 leading-snug">${esc(it.title || '')}</span></div>`;
         }).join('')
-      : `<div class="text-slate-500">Tidak ada berita terbaru untuk ${d.ticker}.</div>`;
+      : `<div class="text-slate-500">Tidak ada berita terbaru untuk ${esc(d.ticker)}.</div>`;
 
     // Prefill Kalkulator Sizing Interaktif (pastikan SL selalu valid di bawah Entry)
     prefillCalcFromCek(d);
@@ -1538,7 +1538,7 @@ async function loadCek() {
     document.getElementById('cek-bear').innerHTML = (cek.bear_points?.length ? cek.bear_points : ['Tidak ada risiko mayor']).map(x => `<li>${san(x)}</li>`).join('');
     document.getElementById('cek-items').innerHTML = (cek.items || []).map(it => {
       const c = it.status === 'ok' ? 'text-emerald-400' : (it.status === 'bad' ? 'text-rose-400' : (it.status === 'warn' ? 'text-amber-400' : 'text-slate-500'));
-      return `<div class="flex justify-between gap-2 border-b border-slate-800/60 pb-1.5"><span class="text-slate-400">${it.label}</span><span class="font-semibold text-right ${c}">${it.headline}</span></div>`;
+      return `<div class="flex justify-between gap-2 border-b border-slate-800/60 pb-1.5"><span class="text-slate-400">${esc(it.label)}</span><span class="font-semibold text-right ${c}">${it.headline}</span></div>`;
     }).join('');
 
     renderTvChart(d.candles || [], plan, d.poc_60d);
@@ -1612,7 +1612,7 @@ async function renderCekHoldingAdvice(d) {
         <div class="text-xs text-slate-200">${esc(adv.note)}</div>
       </div>
       <div class="flex items-center gap-2">
-        <button onclick="switchTab('portofolio'); prefillSell('${esc(tkr)}', ${Number(pos.price || d.price || pos.avg_price || 0)}, ${Number(pos.lots || 1)})" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold cursor-pointer">Catat Jual ${esc(tkr)}</button>
+        <button data-x="${esc(tkr)}" onclick="switchTab('portofolio'); prefillSell(this.dataset.x, ${Number(pos.price || d.price || pos.avg_price || 0)}, ${Number(pos.lots || 1)})" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold cursor-pointer">Catat Jual ${esc(tkr)}</button>
       </div>
     </div>`;
 }
@@ -1814,7 +1814,7 @@ function renderSimpleAndFairValue(d) {
         <span class="mono text-lg font-bold ${fc.text}">${fmtRp(fv.fair_value)}</span>
         <span class="text-[10px] text-slate-400">${fv.method || ''}${fv.haircut_pct ? ` · haircut -${fv.haircut_pct}%` : ''}</span>
       </div>
-      <div class="text-[11px] text-slate-300 leading-snug">${fv.note || ''}</div>`;
+      <div class="text-[11px] text-slate-300 leading-snug">${esc(fv.note || '')}</div>`;
   }
 }
 
@@ -1833,8 +1833,8 @@ function renderPrebuyChecklist() {
     const ic = it.status === 'ok' ? '✅' : (it.status === 'bad' ? '❌' : (it.status === 'warn' ? '⚠️' : '⏳'));
     const cls = it.status === 'ok' ? 'border-emerald-500/30 bg-emerald-500/5' : (it.status === 'bad' ? 'border-rose-500/35 bg-rose-500/10' : 'border-slate-700 bg-slate-900/70');
     return `<div class="rounded-lg border p-2.5 ${cls}">
-      <div class="text-[11px] font-semibold text-slate-100">${ic} ${it.label}</div>
-      <div class="text-[10px] text-slate-400 mt-0.5 leading-snug">${it.detail}</div>
+      <div class="text-[11px] font-semibold text-slate-100">${ic} ${esc(it.label)}</div>
+      <div class="text-[10px] text-slate-400 mt-0.5 leading-snug">${esc(it.detail)}</div>
     </div>`;
   }).join('');
 }
@@ -1853,13 +1853,13 @@ function renderHoldingAdviceForCek(ticker) {
   el.innerHTML = `<div class="flex flex-wrap items-center justify-between gap-3">
     <div class="space-y-0.5">
       <div class="flex items-center gap-2">
-        <span class="text-[10px] uppercase tracking-wider font-bold text-emerald-400">Posisi Anda di ${pos.ticker} (${pos.lots} lot @ Avg ${fmtRp(pos.avg_price)})</span>
-        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${adv.cls}">${adv.label}</span>
+        <span class="text-[10px] uppercase tracking-wider font-bold text-emerald-400">Posisi Anda di ${esc(pos.ticker)} (${pos.lots} lot @ Avg ${fmtRp(pos.avg_price)})</span>
+        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${adv.cls}">${esc(adv.label)}</span>
       </div>
       <div class="text-xs text-slate-200">PnL Net: <b class="mono ${(pos.pnl_net_pct||0)>=0?'text-emerald-400':'text-rose-400'}">${fmtRp(pos.pnl_rp)} (${fmtPct(pos.pnl_net_pct)})</b> · Batas Cut-Loss: <b class="mono text-rose-300">${fmtRp(pos.effective_sl)}</b> · Target Jual TP1/TP: <b class="mono text-emerald-300">${fmtRp(pos.scale_out_tp1)} / ${fmtRp(pos.tp)}</b></div>
-      <div class="text-[11px] text-slate-400">${adv.note}</div>
+      <div class="text-[11px] text-slate-400">${esc(adv.note)}</div>
     </div>
-    <button onclick="switchTab('portofolio');prefillSell('${pos.ticker}', ${pos.price||pos.avg_price||0}, ${pos.lots||1})" class="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold cursor-pointer shrink-0">Catat Jual ${pos.ticker}</button>
+    <button data-x="${esc(pos.ticker)}" onclick="switchTab('portofolio');prefillSell(this.dataset.x, ${pos.price||pos.avg_price||0}, ${pos.lots||1})" class="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold cursor-pointer shrink-0">Catat Jual ${pos.ticker}</button>
   </div>`;
 }
 
@@ -2018,9 +2018,9 @@ function renderStockbitPanel() {
   const bdCls = bdStatus.toLowerCase().includes('acc') ? 'bg-emerald-500/20 text-emerald-300' : (bdStatus.toLowerCase().includes('dist') ? 'bg-rose-500/20 text-rose-300' : 'bg-slate-800 text-slate-300');
   const fmtBrokerRow = (r, isBuy) => `<div class="flex items-center justify-between gap-2 py-1 border-b border-slate-800/50 text-[11px]">
     <div class="flex items-center gap-1.5 min-w-0">
-      <span class="mono font-bold ${isBuy ? 'text-emerald-400' : 'text-rose-400'}">${r.code}</span>
-      <span class="px-1 py-0.2 rounded bg-slate-800 text-[9px] text-slate-400">${(r.type || '').slice(0, 5)}</span>
-      <span class="text-slate-300 truncate" title="${r.name || r.code}">${r.name || ''}</span>
+      <span class="mono font-bold ${isBuy ? 'text-emerald-400' : 'text-rose-400'}">${esc(r.code)}</span>
+      <span class="px-1 py-0.2 rounded bg-slate-800 text-[9px] text-slate-400">${esc((r.type || '').slice(0, 5))}</span>
+      <span class="text-slate-300 truncate" title="${esc(r.name || r.code)}">${esc(r.name || '')}</span>
     </div>
     <div class="shrink-0 text-right mono">
       <div class="${isBuy ? 'text-emerald-300' : 'text-rose-300'} font-semibold">${fmtCompactRp(Math.abs(r.value || 0))}</div>
@@ -2035,7 +2035,7 @@ function renderStockbitPanel() {
           <span class="font-semibold text-sky-300">Keystats Fundamental Resmi Stockbit (BEI)</span>
           <span class="text-[10px] text-slate-500">Pembanding &amp; pelengkap Yahoo Finance</span>
         </div>
-        <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2">${ksList.map(k => `<div class="rounded bg-slate-950/70 border border-slate-800/80 px-2.5 py-1.5"><div class="text-[10px] text-slate-500">${k.label}</div><div class="mono text-xs font-bold text-slate-100 mt-0.5">${k.value}</div></div>`).join('')}</div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2">${ksList.map(k => `<div class="rounded bg-slate-950/70 border border-slate-800/80 px-2.5 py-1.5"><div class="text-[10px] text-slate-500">${esc(k.label)}</div><div class="mono text-xs font-bold text-slate-100 mt-0.5">${esc(k.value)}</div></div>`).join('')}</div>
       </div>`
     : '';
 
@@ -2382,11 +2382,11 @@ async function loadAlerts() {
       tb.innerHTML = `<tr><td colspan="3" class="px-4 py-10 text-center text-slate-500">Belum ada alert aktif. Masukkan kode saham &amp; pilih kondisi di atas.</td></tr>`;
       return;
     }
-    tb.innerHTML = items.map(it => `<tr onclick="openCek('${esc(it.ticker)}')" class="hover:bg-slate-800/50 cursor-pointer">
+    tb.innerHTML = items.map(it => `<tr data-x="${esc(it.ticker)}" onclick="openCek(this.dataset.x)" class="hover:bg-slate-800/50 cursor-pointer">
       <td class="px-4 py-3 mono font-bold text-white">${esc(it.ticker)}</td>
       <td class="px-3 py-3"><div class="flex flex-wrap gap-1">${(it.kinds || []).map(k => `<span class="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300 text-[11px]">${esc(ALERT_LABELS[k] || k)}</span>`).join('')}</div></td>
       <td class="px-3 py-3 text-right" onclick="event.stopPropagation()">
-        <button onclick="removeAlert('${esc(it.ticker)}')" class="text-rose-400 hover:text-rose-300 text-xs cursor-pointer">Hapus</button>
+        <button data-x="${esc(it.ticker)}" onclick="removeAlert(this.dataset.x)" class="text-rose-400 hover:text-rose-300 text-xs cursor-pointer">Hapus</button>
       </td>
     </tr>`).join('');
   } finally { setRefreshing(false); }
@@ -2447,8 +2447,8 @@ async function checkAlertsNow(silent = false) {
       } else {
         list.innerHTML = hits.map(h => {
           const cls = h.severity === 'danger' ? 'border-rose-500/40 bg-rose-500/10 text-rose-200' : (h.severity === 'ok' ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200' : 'border-sky-500/40 bg-sky-500/10 text-sky-200');
-          return `<div onclick="openCek('${h.ticker}')" class="p-2.5 rounded-lg border ${cls} cursor-pointer flex items-center justify-between gap-2">
-            <div><div class="font-bold">${h.title}</div><div class="text-[11px] opacity-90">${h.detail}</div></div>
+          return `<div data-t="${esc(h.ticker)}" onclick="openCek(this.dataset.t)" class="p-2.5 rounded-lg border ${cls} cursor-pointer flex items-center justify-between gap-2">
+            <div><div class="font-bold">${esc(h.title)}</div><div class="text-[11px] opacity-90">${esc(h.detail)}</div></div>
             <span class="mono text-[11px] font-bold shrink-0">Buka →</span>
           </div>`;
         }).join('');
@@ -2579,7 +2579,7 @@ function renderAccuracy(d) {
     tb.innerHTML = `<tr><td colspan="7" class="px-3 py-6 text-center text-slate-500">Belum ada rekomendasi tercatat. Klik <b>+ Lacak Akurasi</b> di tab Cek Emiten untuk mulai mengaudit akurasi sinyal.</td></tr>`;
     return;
   }
-  tb.innerHTML = recs.map(r => `<tr onclick="openCek('${esc(r.ticker)}')" class="hover:bg-slate-800/50 cursor-pointer">
+  tb.innerHTML = recs.map(r => `<tr data-x="${esc(r.ticker)}" onclick="openCek(this.dataset.x)" class="hover:bg-slate-800/50 cursor-pointer">
     <td class="px-3 py-2 mono text-slate-400">${esc(r.rec_date || '—')}</td>
     <td class="px-3 py-2 mono font-bold text-white">${esc(r.ticker)}</td>
     <td class="px-3 py-2 text-center">${esc(r.verdict)}</td>
@@ -2649,7 +2649,7 @@ async function loadCompare() {
       <thead class="border-b border-slate-800">
         <tr>
           <th class="px-3 py-3 text-slate-400 uppercase text-[11px] w-44">Metrik</th>
-          ${items.map(it => `<th class="px-3 py-3"><div class="flex items-center justify-between gap-2"><div><button onclick="openCek('${esc(it.ticker)}')" class="mono text-sm font-bold text-sky-300 hover:underline cursor-pointer">${esc(it.ticker)}</button><div class="text-[10px] text-slate-400 font-normal truncate max-w-[160px]">${it.name}</div></div></div></th>`).join('')}
+          ${items.map(it => `<th class="px-3 py-3"><div class="flex items-center justify-between gap-2"><div><button data-x="${esc(it.ticker)}" onclick="openCek(this.dataset.x)" class="mono text-sm font-bold text-sky-300 hover:underline cursor-pointer">${esc(it.ticker)}</button><div class="text-[10px] text-slate-400 font-normal truncate max-w-[160px]">${it.name}</div></div></div></th>`).join('')}
         </tr>
       </thead>
       <tbody class="divide-y divide-slate-800/60">
@@ -2692,7 +2692,7 @@ async function runFullBacktest() {
     const m = d.metrics || {};
     const noteEl = document.getElementById('bt-sim-note');
     noteEl.classList.remove('hidden');
-    noteEl.innerHTML = `<b class="text-sky-300">Ringkasan Backtest ${d.ticker} (${d.period}):</b> ${san(m.plain_note || '')}`;
+    noteEl.innerHTML = `<b class="text-sky-300">Ringkasan Backtest ${esc(d.ticker)} (${esc(d.period)}):</b> ${san(m.plain_note || '')}`;
 
     document.getElementById('bt-sim-kpis').innerHTML = [
       ['Modal Akhir Strategi', fmtRp(m.final_capital), fmtPct(m.strategy_ret_pct), (m.strategy_ret_pct || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'],
@@ -2814,7 +2814,7 @@ document.getElementById('cmd-input')?.addEventListener('input', (e) => {
   if (!q) { renderRecentTickers(); return; }
   const hits = _matchUniverse(q, 10);
   cmdWrap.innerHTML = hits.length
-    ? hits.map(s => `<button onclick="closeCmdPalette();openCek('${esc(s.code)}')" class="px-2.5 py-1 rounded-md bg-slate-900 hover:bg-sky-600/30 border border-slate-700 text-xs text-slate-200 cursor-pointer transition"><b class="mono text-sky-300">${esc(s.code)}</b> <span class="text-slate-400 text-[10px]">${esc((s.name||'').slice(0,22))}</span></button>`).join('')
+    ? hits.map(s => `<button data-x="${esc(s.code)}" onclick="closeCmdPalette();openCek(this.dataset.x)" class="px-2.5 py-1 rounded-md bg-slate-900 hover:bg-sky-600/30 border border-slate-700 text-xs text-slate-200 cursor-pointer transition"><b class="mono text-sky-300">${esc(s.code)}</b> <span class="text-slate-400 text-[10px]">${esc((s.name||'').slice(0,22))}</span></button>`).join('')
     : `<span class="text-xs text-slate-500">Tekan Enter untuk langsung cek "${esc(q.toUpperCase())}"</span>`;
 });
 document.getElementById('cmd-input')?.addEventListener('keydown', (e) => {

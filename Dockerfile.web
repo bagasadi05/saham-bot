@@ -1,9 +1,6 @@
-# SahamBot Web / PWA Terminal (untuk Android & Browser — siap Free Cloud)
-# Cocok untuk:
-#   - Render.com Free (512 MB RAM): default SKIP_MODEL=1 (hemat RAM, lexicon F1 100% gold)
-#   - Hugging Face Spaces Free (16 GB RAM, 2 vCPU): bisa pakai SKIP_MODEL=1 (build cepat)
-#     atau --build-arg SKIP_MODEL=0 (ONNX/PyTorch indo-roBERTa lokal)
-#   - Koyeb / Railway / Fly.io / Oracle Cloud Always Free
+# SahamBot Web / PWA Terminal (untuk Android & Browser — deploy gratis di Render Free)
+# Cocok untuk: Render.com Free (512 MB RAM, default SKIP_MODEL=1 hemat RAM, lexicon F1 100% gold)
+#   atau provider lain (Koyeb / Railway / Fly.io / Oracle Cloud Always Free).
 FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
@@ -13,6 +10,7 @@ ENV PYTHONUNBUFFERED=1 \
     SAHAMBOT_CLOUD=1 \
     SAHAMBOT_LAN=1 \
     SAHAMBOT_LOCAL_ONLY=1 \
+    SAHAMBOT_TRUST_PROXY=1 \
     SAHAMBOT_LOCAL_MODEL=/app/models/indo-fin-roberta
 
 # SKIP_MODEL=1 (default) agar muat nyaman di free tier 512 MB RAM & build < 2 menit.
@@ -54,4 +52,6 @@ EXPOSE 7860
 HEALTHCHECK --interval=1m --timeout=10s --start-period=30s --retries=3 \
     CMD python -c "import os,urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"PORT\",\"7860\")}/api/health', timeout=5)"
 
-CMD ["sh", "-c", "uvicorn desktop_web.api:app --host 0.0.0.0 --port ${PORT:-7860} --proxy-headers --forwarded-allow-ips='*'"]
+# JANGAN --forwarded-allow-ips='*': itu membuat X-Forwarded-For dari klien dipercaya apa pun.
+# Di cloud, cukup SAHAMBOT_TRUST_PROXY=1 (api.py membaca XFF hanya dalam mode itu).
+CMD ["sh", "-c", "uvicorn desktop_web.api:app --host 0.0.0.0 --port ${PORT:-7860}"]

@@ -44,6 +44,46 @@ def downtrend_df():
 
 
 @pytest.fixture(autouse=True)
+def _offline_socket_guard(monkeypatch):
+    """Tes WAJIB offline: blokir panggilan jaringan keluar agar pelanggaran langsung gagal dengan jelas.
+
+    Loopback (127.0.0.1/::1/localhost/None) tetap diizinkan karena event loop asyncio
+    di Windows memakai socket loopback internal saat TestClient berjalan.
+    """
+    import socket
+
+    _LOOPBACK = {"127.0.0.1", "::1", "localhost", "", None}
+
+    def _is_loopback(host):
+        return isinstance(host, str) and host.split("%")[0].lower() in _LOOPBACK or host is None
+
+    _orig_getaddrinfo = socket.getaddrinfo
+    _orig_create_connection = socket.create_connection
+    _orig_connect = socket.socket.connect
+
+    def _getaddrinfo_guard(host, *args, **kwargs):
+        if _is_loopback(host):
+            return _orig_getaddrinfo(host, *args, **kwargs)
+        raise AssertionError(f"Tes wajib offline — getaddrinfo({host!r}) diblokir conftest")
+
+    def _create_connection_guard(address, *args, **kwargs):
+        host = address[0] if isinstance(address, tuple) else address
+        if _is_loopback(host):
+            return _orig_create_connection(address, *args, **kwargs)
+        raise AssertionError(f"Tes wajib offline — create_connection({address!r}) diblokir conftest")
+
+    def _connect_guard(self, address):
+        host = address[0] if isinstance(address, tuple) else address
+        if _is_loopback(host):
+            return _orig_connect(self, address)
+        raise AssertionError(f"Tes wajib offline — koneksi ke {address!r} diblokir conftest")
+
+    monkeypatch.setattr(socket, "getaddrinfo", _getaddrinfo_guard)
+    monkeypatch.setattr(socket, "create_connection", _create_connection_guard)
+    monkeypatch.setattr(socket.socket, "connect", _connect_guard)
+
+
+@pytest.fixture(autouse=True)
 def _isolated_caches(monkeypatch):
     from core import bandar, banding, data, fundamental, guards, news, news_ml, regime
 

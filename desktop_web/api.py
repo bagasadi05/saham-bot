@@ -12,6 +12,7 @@ import hashlib
 import hmac
 import io
 import json
+import logging
 import math
 import os
 import secrets
@@ -20,6 +21,7 @@ from pathlib import Path
 import socket
 import threading
 from typing import Any
+from urllib.parse import urlsplit
 
 import config  # noqa: F401 — muat .env saat dijalankan langsung via uvicorn
 from fastapi import FastAPI, HTTPException, Query, Request
@@ -49,6 +51,8 @@ from core import (
     universe,
 )
 from desktop_web import analysis_enhancer, stockbit_bridge
+
+log = logging.getLogger("sahambot.web")
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 _PIN_FILE = Path(__file__).resolve().parent.parent / "temp" / "mobile_pin.json"
@@ -135,8 +139,8 @@ def _save_pin_hash(pin: str) -> bool:
         "pin_kdf": _hash_pin(clean, salt),
         "sessions": {},
     }
-    _PIN_FILE.parent.mkdir(parents=True, exist_ok=True)
-    _PIN_FILE.write_text(json.dumps(rec), encoding="utf-8")
+    with _pin_file_lock:
+        _write_pin_record(rec)
     return True
 
 
@@ -152,10 +156,10 @@ def _create_session() -> str:
     sessions[hashlib.sha256(token.encode()).hexdigest()] = now + _SESSION_TTL_S
     rec["sessions"] = sessions
     try:
-        _PIN_FILE.parent.mkdir(parents=True, exist_ok=True)
-        _PIN_FILE.write_text(json.dumps(rec), encoding="utf-8")
+        with _pin_file_lock:
+            _write_pin_record(rec)
     except OSError:
-        pass
+        log.warning("Gagal menyimpan session token ke file PIN", exc_info=True)
     return token
 
 
@@ -174,8 +178,17 @@ def _valid_session(cookie: str) -> bool:
     return False
 
 
+def _cloud_enabled() -> bool:
+    return os.environ.get("SAHAMBOT_CLOUD", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _trust_proxy() -> bool:
+    """Header X-Forwarded-* hanya dipercaya saat di belakang proxy terkontrol (deploy cloud)."""
+    return os.environ.get("SAHAMBOT_TRUST_PROXY", "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def _is_local_request(request: Request) -> bool:
-    if os.environ.get("SAHAMBOT_CLOUD", "").strip().lower() in ("1", "true", "yes", "on"):
+    if _cloud_enabled():
         return False
     host = (request.client.host if request.client else "") or ""
     return host in ("127.0.0.1", "::1", "localhost", "testclient")
@@ -190,7 +203,12 @@ _unlock_locked_until: dict[str, float] = {}
 
 
 def _client_ip(request: Request) -> str:
-    """Identitas IP sumber langsung dari koneksi socket (tidak percaya X-Forwarded-For)."""
+    """IP klien: X-Forwarded-For hanya dipakai saat SAHAMBOT_TRUST_PROXY=1 (deploy cloud
+    di belakang proxy); selain itu pakai IP socket langsung agar tidak bisa di-spoof."""
+    if _trust_proxy():
+        first = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+        if first:
+            return first
     return ((request.client.host if request.client else "") or "unknown").strip()
 
 
@@ -266,6 +284,93 @@ def _detect_lan_urls(port: int) -> list[dict[str, str]]:
 
 def _lan_enabled() -> bool:
     return os.environ.get("SAHAMBOT_LAN", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+_local_ips_cache: dict[str, Any] = {"ts": 0.0, "ips": {"127.0.0.1", "::1"}}
+
+
+def _local_ip_set() -> set[str]:
+    """Himpunan IP lokal mesin (cache 60 detik) untuk validasi Host header."""
+    now = time.time()
+    if now - float(_local_ips_cache["ts"]) < 60:
+        return set(_local_ips_cache["ips"])
+    ips = {"127.0.0.1", "::1"}
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = info[4][0]
+            if ip:
+                ips.add(ip)
+    except Exception:
+        pass  # DNS lokal gagal (offline) bukan alasan membuka host apa pun
+    _local_ips_cache["ts"] = now
+    _local_ips_cache["ips"] = ips
+    return set(ips)
+
+
+def _host_allowed(request: Request) -> bool:
+    """Validasi Host header (anti DNS-rebinding) pada mode non-cloud."""
+    host = (request.headers.get("host") or "").strip().lower()
+    if not host:
+        return False
+    name = host[1:].split("]")[0] if host.startswith("[") else host.split(":")[0]
+    if name in ("localhost", "127.0.0.1", "::1", "testclient", "testserver"):
+        return True
+    if name in _local_ip_set():
+        return True
+    extra = os.environ.get("SAHAMBOT_ALLOWED_HOSTS", "")
+    return name in {h.strip().lower() for h in extra.split(",") if h.strip()}
+
+
+def _origin_matches_host(origin: str, host: str) -> bool:
+    o = urlsplit(origin)
+    return bool(o.netloc) and o.netloc.lower() == host.strip().lower()
+
+
+def _clean_ticker(raw: Any) -> str:
+    """Validasi kode ticker (huruf/angka maks 10, mis. BBCA); tolak karakter lain dengan 400."""
+    try:
+        full = datamod.normalize_ticker(str(raw))
+    except ValueError:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Kode saham '{raw}' tidak valid (huruf/angka maks 10, mis. BBCA).",
+        ) from None
+    return full[: -len(datamod.TICKER_SUFFIX)]
+
+
+_pin_file_lock = threading.Lock()
+
+
+def _write_pin_record(rec: dict) -> None:
+    """Tulis file PIN secara atomik (tmp + os.replace) agar tidak rusak saat request konkuren."""
+    _PIN_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = _PIN_FILE.with_name(_PIN_FILE.name + ".tmp")
+    tmp.write_text(json.dumps(rec), encoding="utf-8")
+    os.replace(tmp, _PIN_FILE)
+
+
+@app.middleware("http")
+async def _security_headers_guard(request: Request, call_next: Any) -> Any:
+    # Anti DNS-rebinding: mode non-cloud wajib Host header yang dikenal
+    if not _cloud_enabled() and not _host_allowed(request):
+        return JSONResponse(status_code=400, content={"detail": "Host header tidak diizinkan."})
+    # Anti CSRF: mutasi wajib same-origin bila mengirim header Origin
+    if request.method in ("POST", "PUT", "DELETE", "PATCH"):
+        origin = request.headers.get("origin", "")
+        if origin and not _origin_matches_host(origin, request.headers.get("host", "")):
+            return JSONResponse(status_code=403, content={"detail": "Origin tidak diizinkan."})
+    resp = await call_next(request)
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["X-Frame-Options"] = "DENY"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    resp.headers["Content-Security-Policy"] = (
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; "
+        "frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+    )
+    if request.url.path.startswith("/api/"):
+        resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+    return resp
 
 
 @app.middleware("http")
@@ -492,15 +597,18 @@ async def get_mobile_info(request: Request) -> dict[str, Any]:
     is_local = _is_local_request(request)
     cookie = request.cookies.get(_AUTH_COOKIE, "")
     unlocked = is_local or (not pin_hash) or _valid_session(cookie)
-    return {
+    info: dict[str, Any] = {
         "ok": True,
         "lan_enabled": lan_on,
         "port": port,
-        "urls": _detect_lan_urls(port),
         "pin_enabled": bool(pin_hash),
         "is_local": is_local,
         "auth_required": not unlocked,
     }
+    # Jangan bocorkan daftar IP/URL LAN ke request non-lokal tanpa sesi PIN valid
+    if is_local or (pin_hash and _valid_session(cookie)):
+        info["urls"] = _detect_lan_urls(port)
+    return info
 
 
 @app.post("/api/mobile-pin")
@@ -544,10 +652,11 @@ async def unlock_mobile(body: PinPayload, request: Request) -> JSONResponse:
         raise HTTPException(status_code=401, detail=f"PIN salah. Sisa percobaan: {remaining}.")
     _clear_unlock_failures(ip)
     token = _create_session()
-    is_cloud = os.environ.get("SAHAMBOT_CLOUD", "").strip().lower() in ("1", "true", "yes", "on")
-    is_https = (
-        request.url.scheme == "https"
-        or request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower() == "https"
+    is_cloud = _cloud_enabled()
+    is_https = request.url.scheme == "https" or (
+        is_cloud
+        and _trust_proxy()
+        and request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower() == "https"
     )
     resp = JSONResponse({"ok": True})
     resp.set_cookie(
@@ -689,7 +798,10 @@ async def calc_bei(body: BeiCalcPayload) -> dict[str, Any]:
 
 
 @app.get("/api/health")
-async def health() -> dict[str, Any]:
+async def health(request: Request) -> dict[str, Any]:
+    if not _is_local_request(request) and not _valid_session(request.cookies.get(_AUTH_COOKIE, "")):
+        # Non-lokal tanpa sesi PIN: respons minimal tanpa detail internal
+        return {"ok": True, "app": "sahambot-desktop"}
     vendor_ok = all(
         (STATIC_DIR / "vendor" / f).is_file()
         for f in ("tailwindcss.js", "lucide.min.js", "lightweight-charts.standalone.production.js", "qrcode.min.js")
@@ -744,7 +856,7 @@ async def create_pending_order(body: PendingOrderIn) -> dict[str, Any]:
         rec = await asyncio.to_thread(
             store_portfolio.save_pending_order,
             body.chat_id,
-            ticker=body.ticker,
+            ticker=_clean_ticker(body.ticker),
             side=body.side,
             lots=body.lots,
             price=body.price,
@@ -800,18 +912,14 @@ async def get_universe(
 
 @app.get("/api/stockbit/{ticker}")
 async def get_stockbit_live(ticker: str) -> dict[str, Any]:
-    sym = ticker.strip().upper().replace(".JK", "")
-    if not sym:
-        raise HTTPException(status_code=400, detail="Kode ticker kosong.")
+    sym = _clean_ticker(ticker)
     data = await asyncio.to_thread(stockbit_bridge.fetch_stockbit_snapshot, sym)
     return _json_safe(data)
 
 
 @app.get("/api/backtest/{ticker}")
 async def get_backtest_5y(ticker: str) -> dict[str, Any]:
-    sym = ticker.strip().upper().replace(".JK", "")
-    if not sym:
-        raise HTTPException(status_code=400, detail="Kode ticker kosong.")
+    sym = _clean_ticker(ticker)
     res = await asyncio.to_thread(analysis_enhancer.run_backtest_summary, sym)
     return _json_safe(res)
 
@@ -826,9 +934,7 @@ async def simulate_backtest(
     max_hold: int = Query(20),
     strategy: str = Query("signal"),
 ) -> dict[str, Any]:
-    sym = ticker.strip().upper().replace(".JK", "")
-    if not sym:
-        raise HTTPException(status_code=400, detail="Kode ticker kosong.")
+    sym = _clean_ticker(ticker)
     res = await asyncio.to_thread(
         analysis_enhancer.simulate_equity_backtest,
         sym,
@@ -848,7 +954,7 @@ async def compare_tickers(
     chat_id: str = Query(dm.DEFAULT_PROFILE_ID),
     modal: float = Query(float(dh.DEFAULT_MODAL_RP)),
 ) -> dict[str, Any]:
-    raw_list = [t.strip().upper().replace(".JK", "") for t in tickers.replace(" ", ",").split(",") if t.strip()]
+    raw_list = [_clean_ticker(t) for t in tickers.replace(" ", ",").split(",") if t.strip()]
     uniq: list[str] = []
     for sym in raw_list:
         if sym and sym not in uniq:
@@ -869,8 +975,9 @@ async def compare_tickers(
                 market_regime=_last_regime_cache,
                 include_bandar=False,
             )
-        except Exception as exc:
-            return {"ticker": sym, "ok": False, "error": str(exc)}
+        except Exception:
+            log.exception("compare ticker %s gagal", sym)
+            return {"ticker": sym, "ok": False, "error": "Analisis gagal untuk ticker ini (detail ada di log server)."}
         snap = (detail.get("res") or {}).get("snap") or {}
         cek = detail.get("cek") or {}
         ps = detail.get("powerscore") or {}
@@ -921,9 +1028,7 @@ async def get_accuracy() -> dict[str, Any]:
 
 @app.post("/api/accuracy/record")
 async def post_accuracy_record(body: AccuracyRecordPayload) -> dict[str, Any]:
-    sym = body.ticker.strip().upper().replace(".JK", "")
-    if not sym:
-        raise HTTPException(status_code=400, detail="Kode ticker kosong.")
+    sym = _clean_ticker(body.ticker)
     rec_date = dt.datetime.now(dt.timezone(dt.timedelta(hours=7))).strftime("%Y-%m-%d")
     rec = await asyncio.to_thread(
         accuracy_tracker.record_recommendation,
@@ -1041,9 +1146,7 @@ async def get_watchlist(
 
 @app.post("/api/watchlist")
 async def add_watchlist(body: WatchPayload) -> dict[str, Any]:
-    sym = body.ticker.strip().upper().replace(".JK", "")
-    if not sym:
-        raise HTTPException(status_code=400, detail="Kode ticker kosong.")
+    sym = _clean_ticker(body.ticker)
     cid = body.chat_id.strip() or dm.DEFAULT_PROFILE_ID
     ok, items = await asyncio.to_thread(store_watchlist.watchlist_add, cid, sym)
     return {"ok": ok, "ticker": sym, "count": len(items)}
@@ -1054,7 +1157,7 @@ async def delete_watchlist(
     ticker: str,
     chat_id: str = Query(dm.DEFAULT_PROFILE_ID),
 ) -> dict[str, Any]:
-    sym = ticker.strip().upper().replace(".JK", "")
+    sym = _clean_ticker(ticker)
     cid = chat_id.strip() or dm.DEFAULT_PROFILE_ID
     ok, items = await asyncio.to_thread(store_watchlist.watchlist_remove, cid, sym)
     return {"ok": ok, "ticker": sym, "count": len(items)}
@@ -1115,8 +1218,9 @@ async def trigger_scan(mode: str = Query("full")) -> dict[str, Any]:
             )
             with dm._SCAN_LOCK:
                 dm._SCAN_STATE["last_result"] = _json_safe(res)
-        except Exception as exc:
-            dm.finish_market_scan(error=str(exc))
+        except Exception:
+            log.exception("Scan pasar gagal")
+            dm.finish_market_scan(error="Scan gagal (detail ada di log server).")
 
     threading.Thread(target=_run, daemon=True).start()
     label = (
@@ -1312,11 +1416,12 @@ async def get_portfolio(chat_id: str = Query(dm.DEFAULT_PROFILE_ID)) -> dict[str
 @app.post("/api/execution")
 async def post_execution(body: ExecutionPayload) -> dict[str, Any]:
     cid = body.chat_id.strip() or dm.DEFAULT_PROFILE_ID
+    sym = _clean_ticker(body.ticker)
     try:
         res = await asyncio.to_thread(
             dh.record_desktop_execution,
             cid,
-            body.ticker,
+            sym,
             body.side,
             body.lots,
             body.price,
@@ -1328,7 +1433,7 @@ async def post_execution(body: ExecutionPayload) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(res["error"]))
     return _json_safe({
         "ok": True,
-        "message": f"Eksekusi {body.side.upper()} {body.ticker.upper()} {body.lots} lot @ {dh._fmt_rp(body.price)} tersimpan.",
+        "message": f"Eksekusi {body.side.upper()} {sym} {body.lots} lot @ {dh._fmt_rp(body.price)} tersimpan.",
         "result": res,
     })
 
@@ -1361,7 +1466,7 @@ async def remove_portfolio_position(
     chat_id: str = Query(dm.DEFAULT_PROFILE_ID),
 ) -> dict[str, Any]:
     cid = chat_id.strip() or dm.DEFAULT_PROFILE_ID
-    sym = ticker.strip().upper()
+    sym = _clean_ticker(ticker)
     try:
         res = await asyncio.to_thread(store_portfolio.delete_real_position, cid, sym)
     except KeyError as exc:
@@ -1384,19 +1489,22 @@ async def import_executions(body: BulkImportPayload) -> dict[str, Any]:
     imported = 0
     for item in parsed:
         try:
+            sym = _clean_ticker(item["ticker"])
             res = await asyncio.to_thread(
                 dh.record_desktop_execution,
                 cid,
-                item["ticker"],
+                sym,
                 item["side"],
                 item["lots"],
                 item["price"],
                 note=item["notes"],
             )
             if isinstance(res, dict) and res.get("error"):
-                errors.append(f"{item['ticker']}: {res['error']}")
+                errors.append(f"{sym}: {res['error']}")
             else:
                 imported += 1
+        except HTTPException as exc:
+            errors.append(str(exc.detail))
         except Exception as exc:
             errors.append(f"{item['ticker']}: {exc}")
     return {"ok": imported > 0, "imported": imported, "errors": errors}
@@ -1435,9 +1543,7 @@ async def get_alerts(chat_id: str = Query(dm.DEFAULT_PROFILE_ID)) -> dict[str, A
 
 @app.post("/api/alerts")
 async def save_alert(body: AlertPayload) -> dict[str, Any]:
-    sym = body.ticker.strip().upper().replace(".JK", "")
-    if not sym:
-        raise HTTPException(status_code=400, detail="Kode ticker kosong.")
+    sym = _clean_ticker(body.ticker)
     valid = [k for k in body.kinds if k in dh.ALERT_KIND_ORDER]
     if not valid:
         raise HTTPException(status_code=400, detail="Pilih minimal 1 kondisi alert.")
@@ -1451,7 +1557,7 @@ async def delete_alert(
     ticker: str,
     chat_id: str = Query(dm.DEFAULT_PROFILE_ID),
 ) -> dict[str, Any]:
-    sym = ticker.strip().upper().replace(".JK", "")
+    sym = _clean_ticker(ticker)
     cid = chat_id.strip() or dm.DEFAULT_PROFILE_ID
     ok = await asyncio.to_thread(store_watchlist.remove_alert, cid, sym)
     return {"ok": ok, "ticker": sym}
@@ -1526,6 +1632,10 @@ async def check_alerts_now(chat_id: str = Query(dm.DEFAULT_PROFILE_ID)) -> dict[
 
     for sym, kinds in sorted(raw_alerts.items()):
         if kinds:
+            try:
+                sym = _clean_ticker(sym)
+            except HTTPException:
+                continue  # ticker tidak valid di store lama: lewati saja
             found = await asyncio.to_thread(_scan_one_alert, sym, list(kinds))
             triggered.extend(found)
 
@@ -1547,9 +1657,7 @@ async def get_cek(
     period: str = Query("1y"),
     bandar: bool = Query(False),
 ) -> dict[str, Any]:
-    sym = ticker.strip().upper().replace(".JK", "")
-    if not sym:
-        raise HTTPException(status_code=400, detail="Kode ticker kosong.")
+    sym = _clean_ticker(ticker)
     cid = chat_id.strip() or dm.DEFAULT_PROFILE_ID
     try:
         detail = await asyncio.to_thread(

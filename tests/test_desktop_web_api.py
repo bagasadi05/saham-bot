@@ -1,6 +1,8 @@
 """Tes offline untuk FastAPI backend SahamBot Modern Desktop (`desktop_web/api.py`)."""
 from __future__ import annotations
 
+import hashlib
+
 from fastapi.testclient import TestClient
 
 from core import analysis
@@ -107,9 +109,12 @@ def test_desktop_web_alerts_health_and_portfolio_offline(tmp_store, monkeypatch)
     r_ic = client.get("/icon.png")
     assert r_ic.status_code == 200
     assert r_ic.headers["content-type"] == "image/png"
+    # Jaga offline: jangan jalankan deteksi LAN sungguhan (socket ke 8.8.8.8 / DNS)
+    monkeypatch.setattr(web_api, "_detect_lan_urls", lambda port: [])
     r_mi = client.get("/api/mobile-info")
     assert r_mi.status_code == 200
     assert r_mi.json()["is_local"] is True
+    assert r_mi.json()["urls"] == []
 
     # Alerts CRUD
     r_add = client.post(
@@ -357,7 +362,9 @@ def test_web_pin_kdf_session_dan_lan_wajib_pin(tmp_store, tmp_path, monkeypatch)
     assert r.status_code == 200 and r.json()["pin_enabled"] is True
     rec = __import__("json").loads((tmp_path / "mobile_pin.json").read_text(encoding="utf-8"))
     assert "salt" in rec and "pin_kdf" in rec and "pin_hash" not in rec
-    assert "1234" not in (tmp_path / "mobile_pin.json").read_text(encoding="utf-8")
+    # Hash PBKDF2 (hex) bisa kebetulan mengandung substring "1234" — periksa field, bukan seluruh file
+    assert rec["pin_kdf"] != hashlib.sha256(b"sahambot:1234").hexdigest()
+    assert rec["salt"] and rec["salt"] not in rec["pin_kdf"]
     assert web_api._verify_pin("1234") and not web_api._verify_pin("9999")
 
     # simulasi request non-lokal
@@ -709,3 +716,110 @@ def test_hapus_inputan_beli_jual_dan_posisi_sinkron(tmp_store):
     # 6. Hapus lagi -> 404
     assert client.delete(f"/api/portfolio/BBCA?chat_id={cid}").status_code == 404
     assert client.delete(f"/api/execution/999999?chat_id={cid}").status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Hardening keamanan web: Host header, Origin, header keamanan, validasi ticker, info-leak
+# ---------------------------------------------------------------------------
+
+def test_web_host_header_asing_ditolak_anti_rebinding(tmp_store, monkeypatch):
+    """Mode non-cloud: Host header yang tidak dikenal harus ditolak (anti DNS-rebinding)."""
+    monkeypatch.setattr(web_api, "_local_ip_set", lambda: {"127.0.0.1", "::1", "192.168.1.5"})
+    client = TestClient(web_api.app)
+    r = client.get("/api/health", headers={"host": "evil.example.com"})
+    assert r.status_code == 400
+    # IP lokal mesin diizinkan (akses via LAN dengan IP langsung)
+    assert client.get("/api/health", headers={"host": "192.168.1.5:18765"}).status_code == 200
+    # Host lokal tetap diizinkan
+    assert client.get("/api/health", headers={"host": "127.0.0.1:18765"}).status_code == 200
+    assert client.get("/api/health", headers={"host": "localhost:18765"}).status_code == 200
+
+
+def test_web_origin_cross_site_ditolak_untuk_mutasi(tmp_store):
+    """POST/PUT/DELETE dengan Origin cross-site ditolak 403 (anti CSRF); same-origin lolos."""
+    client = TestClient(web_api.app)
+    payload = {"chat_id": "sec-test", "ticker": "BBCA"}
+    r_cross = client.post(
+        "/api/watchlist",
+        json=payload,
+        headers={"host": "testclient", "origin": "https://evil.example.com"},
+    )
+    assert r_cross.status_code == 403
+    r_same = client.post(
+        "/api/watchlist",
+        json=payload,
+        headers={"host": "testclient", "origin": "http://testclient"},
+    )
+    assert r_same.status_code == 200
+
+
+def test_web_security_headers_dan_no_store_di_semua_api(tmp_store):
+    client = TestClient(web_api.app)
+    r = client.get("/api/health")
+    assert r.status_code == 200
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["x-frame-options"] == "DENY"
+    assert r.headers["referrer-policy"] == "no-referrer"
+    csp = r.headers["content-security-policy"]
+    assert "default-src 'self'" in csp and "frame-ancestors 'none'" in csp
+    assert "no-store" in r.headers["cache-control"]
+    r_root = client.get("/")
+    assert "no-store" in r_root.headers["cache-control"]
+    assert "content-security-policy" in r_root.headers
+
+
+def test_web_ticker_divalidasi_charset_di_semua_endpoint(tmp_store):
+    """Ticker dengan karakter non-alnum ditolak 400 (anti stored-XSS); yang valid tetap jalan."""
+    client = TestClient(web_api.app)
+    evil = "X'><img src=x onerror=alert(1)>"
+    assert client.get(f"/api/cek/{evil}").status_code == 400
+    assert client.get(f"/api/stockbit/{evil}").status_code == 400
+    assert client.get(f"/api/backtest/{evil}").status_code == 400
+    assert client.get("/api/compare", params={"tickers": f"BBCA,{evil}"}).status_code == 400
+    assert client.post("/api/watchlist", json={"chat_id": "sec-test", "ticker": evil}).status_code == 400
+    assert client.post("/api/alerts", json={"chat_id": "sec-test", "ticker": evil, "kinds": ["breakout"]}).status_code == 400
+    assert client.post("/api/execution", json={
+        "chat_id": "sec-test", "ticker": evil, "side": "BELI", "lots": 1, "price": 1000,
+    }).status_code == 400
+    assert client.delete(f"/api/watchlist/{evil}?chat_id=sec-test").status_code == 400
+    assert client.delete(f"/api/portfolio/{evil}?chat_id=sec-test").status_code == 400
+    # Valid tetap OK
+    assert client.post("/api/watchlist", json={"chat_id": "sec-test", "ticker": "bbca.jk"}).status_code == 200
+
+
+def test_web_non_lokal_tanpa_sesi_dapat_info_minimal(tmp_store, monkeypatch):
+    """Request non-lokal tanpa sesi PIN: mobile-info tidak membocorkan URL/IP LAN, health minimal."""
+    monkeypatch.setattr(web_api, "_is_local_request", lambda req: False)
+    monkeypatch.setattr(
+        web_api,
+        "_detect_lan_urls",
+        lambda port: [{"label": "Wi-Fi", "ip": "192.168.1.5", "url": "http://192.168.1.5:18765/"}],
+    )
+    client = TestClient(web_api.app)
+    r_mi = client.get("/api/mobile-info")
+    assert r_mi.status_code == 200
+    assert "urls" not in r_mi.json()
+    r_h = client.get("/api/health")
+    assert r_h.status_code == 200
+    assert r_h.json() == {"ok": True, "app": "sahambot-desktop"}
+
+
+def test_web_client_ip_hanya_percaya_xff_saat_trust_proxy(tmp_store, monkeypatch):
+    """Tanpa SAHAMBOT_TRUST_PROXY, X-Forwarded-For dari klien tidak dipakai (anti spoof rate-limit)."""
+    from starlette.requests import Request
+
+    def _req(headers, client_host):
+        scope = {
+            "type": "http",
+            "method": "GET",
+            "path": "/",
+            "headers": [(k.lower().encode(), v.encode()) for k, v in headers.items()],
+            "client": (client_host, 12345),
+        }
+        return Request(scope)
+
+    monkeypatch.delenv("SAHAMBOT_TRUST_PROXY", raising=False)
+    r = _req({"x-forwarded-for": "1.2.3.4"}, "10.0.0.9")
+    assert web_api._client_ip(r) == "10.0.0.9"
+    monkeypatch.setenv("SAHAMBOT_TRUST_PROXY", "1")
+    assert web_api._client_ip(r) == "1.2.3.4"
