@@ -8,6 +8,13 @@ Rangkaian di bawah: **25 commit**, `e93e2d0` … `202ec2b` (2026-11-12).
 
 ---
 
+## [Unreleased] — 2026-11-30
+
+- **Audit menyeluruh 5 subagent + perbaikan P0/P1 (3 commit, total 1057 tes, ruff bersih, tes kini dijamin 100% offline via socket guard di `tests/conftest.py`**:
+  - `dc52682` **fix(desktop)**: auto-refresh memakai `marketcal.market_open()` (sebelumnya `is_market_open()` yang tidak ada → crash tiap siklus & mati permanen); worker `cek` gagal kini menampilkan "tidak tersedia" di tab Cek (tidak lagi menampilkan analisis ticker lama tanpa penanda); toast Windows mengirim teks via Base64 UTF-16LE (`core/desktop_helpers.toast_ps_command`, anti-injeksi PowerShell); input ticker divalidasi `clean_ticker_input` (`^[A-Z0-9]{1,10}$`) di watchlist/portofolio/cek; guard `RR None` di tab cek.
+  - `6f06a18` **fix(desktop-web) hardening keamanan**: validasi Host header anti DNS-rebinding (mode non-cloud, 400 untuk host asing) + cek Origin same-origin untuk mutasi (anti CSRF, 403) + security headers (CSP `default-src 'self'`, nosniff, X-Frame-Options DENY, Referrer-Policy) + `Cache-Control: no-store` untuk semua `/api/*`; `X-Forwarded-For/Proto` hanya dipercaya saat `SAHAMBOT_TRUST_PROXY=1` (Dockerfile.web: hapus `--forwarded-allow-ips='*'`) sehingga rate-limit PIN tidak bisa di-spoof; `_clean_ticker` (huruf/angka maks 10) di SEMUA endpoint ticker — menutup stored DOM-XSS; `app.js` kini meng-`esc()` judul berita, headline corp-action, nama broker, keystats, dan label lain dari data eksternal, serta nilai pada `onclick` dipindah ke `data-attribute` (`this.dataset.x`); Google Fonts eksternal dihapus (CSP `font-src 'self'`); `/api/mobile-info` tidak lagi membocorkan URL/IP LAN & `/api/health` mengembalikan info minimal untuk request non-lokal tanpa sesi; tulis file PIN atomik (tmp + `os.replace` + lock); error internal tidak lagi dipantulkan mentah ke klien.
+  - `6f03283` **fix(core)**: `health.check_data_health` kini memanggil `store.closed_scan_history('0000-01-01')` — deteksi IC drift yang tadinya mati diam-diam (nama fungsi salah + `except` sunyi) kini hidup; `cek._num` mengenali format en-us ("8,500" = 8500, bukan 8.5 — payload BEI `language=en-us` tidak lagi salah 1000×); `textutil.rupiah/rupiah_desimal` mengembalikan "—" untuk NaN/inf (sebelumnya "Rpnan" / crash); `parse_rupiah("1.500jt")` kini 1,5 miliar (titik-3 = ribuan, konsisten dengan tanpa sufiks; koma tetap desimal).
+
 ## [Unreleased] — 2026-11-27
 
 - **Hardening keamanan desktop web (`397d578`)** — 5 perbaikan dari review, 2 tes baru (total **1011 tes**):
