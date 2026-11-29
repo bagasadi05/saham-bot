@@ -35,6 +35,9 @@ htmlcov/
 # skill pihak ketiga lokal (skill repo resmi: .agents/skills/idx-*)
 .agents/skills/alphaear-*/
 
+# paket MCP eksternal lokal (tidak masuk repo)
+stockbit-mcp/
+
 # artefak build aplikasi desktop Windows
 build/
 dist/

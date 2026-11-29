@@ -19,9 +19,10 @@ import threading
 import time
 from typing import Any
 
-DEFAULT_MCP_SCRIPT = str(
-    Path(__file__).resolve().parent.parent.parent / "stockbit-mcp" / "dist" / "bin" / "stockbit-mcp.js"
-)
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+_LOCAL_MCP_SCRIPT = _REPO_ROOT / "stockbit-mcp" / "dist" / "bin" / "stockbit-mcp.js"
+_SIBLING_MCP_SCRIPT = _REPO_ROOT.parent / "stockbit-mcp" / "dist" / "bin" / "stockbit-mcp.js"
+DEFAULT_MCP_SCRIPT = str(_LOCAL_MCP_SCRIPT)
 _CACHE_TTL_FAST = 30.0
 _CACHE_TTL_BANDAR = 120.0
 _CACHE_TTL_KEYSTATS = 600.0
@@ -41,7 +42,14 @@ def is_enabled() -> bool:
 
 
 def get_script_path() -> str:
-    return os.environ.get("STOCKBIT_MCP_PATH", DEFAULT_MCP_SCRIPT).strip()
+    env_path = os.environ.get("STOCKBIT_MCP_PATH", "").strip()
+    if env_path:
+        return env_path
+    if _LOCAL_MCP_SCRIPT.is_file():
+        return str(_LOCAL_MCP_SCRIPT)
+    if _SIBLING_MCP_SCRIPT.is_file():
+        return str(_SIBLING_MCP_SCRIPT)
+    return DEFAULT_MCP_SCRIPT
 
 
 class _StockbitMcpClient:
