@@ -402,11 +402,39 @@ async def check_zone_alerts(app: Application, bars, deps) -> None:
                     atr = None
                 sl = saranmod.stop_price(snap["close"], atr) if atr else None
                 tp = saranmod.target_price(snap["close"], atr) if atr else None
+                cs = marketcal.close_status()
+                prov_label = cs["label"] if cs.get("is_provisional") else None
+                z_margin = alerts.zone_distance_pct(ind, zones)
+                fund_verdict, fund_reason = None, None
+                try:
+                    from core import kualitas as _kualitas
+                    cache_dir = getattr(deps.config, "FUND_CACHE_DIR", "temp/fund_cache")
+                    q_raw = _kualitas.load_cached(
+                        cache_dir, symbol, marketcal.now_wib().date().isoformat()
+                    )
+                    if isinstance(q_raw, dict):
+                        q_judged = _kualitas.judge(q_raw)
+                        if not _kualitas.passes(q_judged):
+                            fund_verdict = "HINDARI"
+                            reasons = q_judged.get("fails") or q_judged.get("notes") or []
+                            fund_reason = (
+                                ", ".join(str(r) for r in reasons[:2])
+                                or "gagal saringan kualitas fundamental"
+                            )
+                except Exception:
+                    pass
                 await deps.send_with_retry(
-                    lambda s=symbol, z=zones, sn=snap, a=sl, b=tp, c=chat_id:
+                    lambda s=symbol, z=zones, sn=snap, a=sl, b=tp, c=chat_id,
+                    fv=fund_verdict, fr=fund_reason, pl=prov_label, zm=z_margin:
                     app.bot.send_message(
                         int(c),
-                        alerts.build_zone_message(s, z, sn, a, b),
+                        alerts.build_zone_message(
+                            s, z, sn, a, b,
+                            fund_verdict=fv,
+                            fund_reason=fr,
+                            provisional_label=pl,
+                            zone_margin_pct=zm,
+                        ),
                         parse_mode=ParseMode.HTML),
                     what="kirim zona beli")
                 await asyncio.sleep(.3)

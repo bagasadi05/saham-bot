@@ -792,3 +792,146 @@ def format_jurnal_diagnostics(diag: dict) -> str:
     for note in diag.get("notes") or []:
         lines.append(f"  💡 {esc(note)}")
     return "\n".join(lines)
+
+
+# ------------------------------------ Aturan 6 & 9: Validitas Order Stockbit
+ORDER_VALIDITY_TYPES = ("DAY", "GTC", "GTD", "BRACKET_180D", "UNVERIFIED")
+BRACKET_SLTP_MAX_DAYS = 180
+
+
+def _parse_iso_date(val: str | dt.date | dt.datetime | None) -> dt.date | None:
+    if val is None:
+        return None
+    if isinstance(val, dt.datetime):
+        return val.date()
+    if isinstance(val, dt.date):
+        return val
+    try:
+        return dt.date.fromisoformat(str(val).strip()[:10])
+    except ValueError:
+        return None
+
+
+def evaluate_order_validity(
+    validity: str | None,
+    placed_date: str | dt.date,
+    *,
+    today: dt.date | None = None,
+    gtd_date: str | dt.date | None = None,
+    after_close: bool = False,
+) -> dict:
+    """Audit masa berlaku order Stockbit sesuai Aturan 6 & Aturan 9.
+
+    - Default Stockbit = DAY (gugur otomatis saat bursa tutup; zona ikut gugur).
+    - Belum terverifikasi -> status wajib `OPEN (validitas belum terverifikasi)`.
+    - Bracket Order Stockbit (help.stockbit.com, 21 Apr 2026): kaki buy = GFD/DAY,
+      kaki SL/TP = GTC maks 180 hari sejak order dibuat.
+    - Limit GTC biasa: jangan asumsikan batas 30 hari (belum terverifikasi);
+      cek berkala di tab Order.
+    """
+    from core import marketcal
+
+    v = str(validity or "UNVERIFIED").upper().strip()
+    if v not in ORDER_VALIDITY_TYPES:
+        v = "UNVERIFIED"
+    cur_day = _parse_iso_date(today) or marketcal.now_wib().date()
+    placed = _parse_iso_date(placed_date) or cur_day
+
+    if v == "UNVERIFIED":
+        return {
+            "validity": "UNVERIFIED",
+            "status": "OPEN (validitas belum terverifikasi)",
+            "is_expired": False,
+            "is_warning": True,
+            "expiry_date": None,
+            "days_left": None,
+            "note": (
+                "Konfirmasi validitas (DAY/GTC/GTD) di tab Order Stockbit sebelum "
+                "menganggap antrean masih aktif multi-hari."
+            ),
+        }
+
+    if v == "DAY":
+        expired = (cur_day > placed) or (cur_day == placed and bool(after_close))
+        return {
+            "validity": "DAY",
+            "status": f"GUGUR (DAY {placed.isoformat()})" if expired else "OPEN (DAY)",
+            "is_expired": expired,
+            "is_warning": expired,
+            "expiry_date": placed.isoformat(),
+            "days_left": 0 if not expired else (placed - cur_day).days,
+            "note": (
+                "Order DAY otomatis gugur saat bursa tutup; zona entry yang digantung "
+                "ikut gugur dan harus dipasang ulang."
+                if expired
+                else "Berlaku hanya hari bursa berjalan (GFD); gugur otomatis saat penutupan."
+            ),
+        }
+
+    if v == "BRACKET_180D":
+        exp = placed + dt.timedelta(days=BRACKET_SLTP_MAX_DAYS)
+        rem = (exp - cur_day).days
+        expired = rem < 0
+        warn = (not expired) and rem <= 14
+        return {
+            "validity": "BRACKET_180D",
+            "status": (
+                f"KEDALUWARSA (Bracket 180h habis {exp.isoformat()})"
+                if expired
+                else (
+                    f"SEGERA HABIS ({rem} hari lagi · {exp.isoformat()})"
+                    if warn
+                    else f"AKTIF (SL/TP Bracket s.d. {exp.isoformat()})"
+                )
+            ),
+            "is_expired": expired,
+            "is_warning": expired or warn,
+            "expiry_date": exp.isoformat(),
+            "days_left": rem,
+            "note": (
+                "Kaki Limit Buy Bracket = GFD; kaki SL/TP berlaku GTC maks 180 hari "
+                "sejak order dibuat (help.stockbit.com). Cek status aktual di tab Order."
+            ),
+        }
+
+    if v == "GTD":
+        exp = _parse_iso_date(gtd_date)
+        if exp is None:
+            return {
+                "validity": "GTD",
+                "status": "OPEN (GTD — tanggal belum dicatat)",
+                "is_expired": False,
+                "is_warning": True,
+                "expiry_date": None,
+                "days_left": None,
+                "note": "Catat tanggal kedaluwarsa GTD dari aplikasi broker.",
+            }
+        rem = (exp - cur_day).days
+        expired = rem < 0
+        return {
+            "validity": "GTD",
+            "status": (
+                f"GUGUR (GTD {exp.isoformat()})"
+                if expired
+                else f"OPEN (GTD s.d. {exp.isoformat()})"
+            ),
+            "is_expired": expired,
+            "is_warning": expired or rem <= 2,
+            "expiry_date": exp.isoformat(),
+            "days_left": rem,
+            "note": f"Berlaku hingga {exp.isoformat()}; cek status aktual di tab Order.",
+        }
+
+    # GTC limit biasa
+    return {
+        "validity": "GTC",
+        "status": "OPEN (GTC — cek berkala di tab Order)",
+        "is_expired": False,
+        "is_warning": False,
+        "expiry_date": None,
+        "days_left": None,
+        "note": (
+            "Limit GTC biasa Stockbit tidak memiliki batas 30 hari terverifikasi; "
+            "verifikasi berkala di tab Order (hilang dari daftar = gugur/batal)."
+        ),
+    }

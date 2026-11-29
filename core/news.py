@@ -490,6 +490,90 @@ def last_query(ticker: str) -> str | None:
         return _last_queries.get(symbol)
 
 
+_SOURCE_TIER1 = (
+    "idx", "bei", "bursa efek", "ojk", "bank indonesia", "ksei",
+    "kontan", "bisnis", "cnbc indonesia", "investor.id", "investor daily",
+    "bloomberg", "reuters", "antara", "kompas", "tempo", "katadata",
+    "bareksa", "idn financials", "idx channel", "idxchannel", "emitennews",
+    "pasardana", "ipotnews",
+)
+_SOURCE_TIER2 = (
+    "detik", "cnn indonesia", "liputan6", "okezone", "sindonews",
+    "suara", "republika", "tribun", "yahoo", "investing", "merdeka",
+    "viva", "kumparan", "tirto", "jpnn", "mediaindonesia",
+)
+_DEDUP_STOPWORDS = {
+    "yang", "dan", "di", "ke", "dari", "pada", "untuk", "dengan", "atas",
+    "ini", "itu", "akan", "bisa", "jadi", "oleh", "saat", "hingga", "hari",
+    "saham", "pt", "tbk", "emiten", "harga",
+}
+
+
+def source_credibility_weight(source: str | None) -> float:
+    """Bobot kredibilitas sumber berita (Fase 5).
+
+    Tier 1 (media pasar modal/regulator): 1.25x
+    Tier 2 (media nasional umum): 1.00x
+    Tier 3 (agregator/blog tak dikenal): 0.75x
+    Jika source kosong/None -> 1.00x (netral).
+    """
+    if not source or not str(source).strip():
+        return 1.0
+    s = str(source).strip().lower()
+    if any(k in s for k in _SOURCE_TIER1):
+        return 1.25
+    if any(k in s for k in _SOURCE_TIER2):
+        return 1.0
+    return 0.75
+
+
+def _title_tokens(title: str, source: str | None = None) -> set[str]:
+    cleaned = strip_source_suffix(title, source)
+    words = re.findall(r"[a-z0-9]+", cleaned.lower())
+    return {w for w in words if len(w) >= 3 and w not in _DEDUP_STOPWORDS}
+
+
+def deduplicate_news(
+    items: list[dict], *, threshold: float = 0.65
+) -> tuple[list[dict], int]:
+    """Buang judul berita sindikasi yang hampir identik (Jaccard >= threshold).
+
+    Bila ada duplikat, pertahankan artikel dengan bobot kredibilitas sumber
+    tertinggi (atau yang paling awal di feed).
+    """
+    if len(items) <= 1:
+        return list(items), 0
+    kept: list[dict] = []
+    kept_tokens: list[set[str]] = []
+    removed = 0
+    for it in items:
+        toks = _title_tokens(it.get("title", ""), it.get("source"))
+        if not toks:
+            kept.append(it)
+            kept_tokens.append(toks)
+            continue
+        dup_idx = -1
+        for idx, prev_toks in enumerate(kept_tokens):
+            if not prev_toks:
+                continue
+            inter = len(toks & prev_toks)
+            union = len(toks | prev_toks)
+            if union > 0 and (inter / union) >= threshold:
+                dup_idx = idx
+                break
+        if dup_idx >= 0:
+            removed += 1
+            old_w = source_credibility_weight(kept[dup_idx].get("source"))
+            new_w = source_credibility_weight(it.get("source"))
+            if new_w > old_w:
+                kept[dup_idx] = it
+                kept_tokens[dup_idx] = toks
+        else:
+            kept.append(it)
+            kept_tokens.append(toks)
+    return kept, removed
+
+
 def _parse_rss_items(xml_bytes: bytes, query: str, limit: int) -> list[dict]:
     """Urai RSS Google News menjadi list dict berita terdeduplikasi."""
     root = _safe_parse_xml(xml_bytes)
@@ -524,9 +608,10 @@ def _parse_rss_items(xml_bytes: bytes, query: str, limit: int) -> list[dict]:
             "title": title, "link": link, "date": dt,
             "source": source, "query": query,
         })
-        if len(items) >= limit:
+        if len(items) >= limit * 2:
             break
-    return items
+    deduped, _ = deduplicate_news(items)
+    return deduped[:limit]
 
 
 def fetch_news(ticker: str, limit: int = 12) -> list[dict]:
@@ -594,9 +679,10 @@ def news_sentiment(items: list[dict]) -> dict:
       - NETRAL (⚪): lainnya / tidak ada berita bersinyal bertolak belakang
     """
     now = datetime.now(timezone.utc)
+    work_items, dup_removed = deduplicate_news(items)
 
     # klasifikasi ML sekali jalan untuk judul yang belum punya skor
-    pending = [it for it in items
+    pending = [it for it in work_items
                if not ("sent" in it and it.get("engine") is not None)]
     ml_results: list[dict | None] = [None] * len(pending)
     if pending:
@@ -612,7 +698,7 @@ def news_sentiment(items: list[dict]) -> dict:
 
     total_v, total_w = 0.0, 0.0
     details = []
-    for it in items:
+    for it in work_items:
         if "sent" in it and it.get("engine") is not None:
             s, hits, engine = it["sent"], it.get("hits", []), it["engine"]
         else:
@@ -634,10 +720,11 @@ def news_sentiment(items: list[dict]) -> dict:
             if d.tzinfo is None:
                 d = d.replace(tzinfo=timezone.utc)
             age_days = max((now - d).total_seconds() / 86400, 0)
-        weight = 1.0 / (1.0 + age_days)  # berita segar bobot lebih besar
+        cred_w = source_credibility_weight(it.get("source"))
+        weight = (1.0 / (1.0 + age_days)) * cred_w  # berita segar + sumber kredibel bobot lebih besar
         total_v += s * weight
         total_w += weight
-        details.append({**it, "age_days": round(age_days, 1)})
+        details.append({**it, "age_days": round(age_days, 1), "source_weight": cred_w})
     raw = total_v / total_w if total_w else 0.0  # rata² terbobot
 
     pct = max(-100.0, min(100.0, raw * 33.3))  # skala praktis: 3 poin = 100%
@@ -691,6 +778,7 @@ def news_sentiment(items: list[dict]) -> dict:
         "label": label,
         "emoji": emoji,
         "n": n_total,
+        "duplicates_removed": dup_removed,
         "n_pos": n_pos,
         "n_neg": n_neg,
         "n_neu": n_neu,

@@ -580,6 +580,168 @@ def compute_fcf_yield(f: dict | None) -> float | None:
     return round(fcf / mcap * 100.0, 2)
 
 
+def compute_altman_z(f: dict | None) -> dict:
+    """Altman Z-Score untuk deteksi risiko distress emiten non-keuangan (Fase 3b).
+
+    Tidak berlaku untuk sektor keuangan/bank/asuransi. Bagian data yang kosong
+    tidak diisi nol; bila komponen utama tidak lengkap, kembalikan `available: False`.
+    """
+    raw = f or {}
+    if is_financial_sector(raw.get("sector")):
+        return {
+            "available": False,
+            "applicable": False,
+            "score": None,
+            "zone": "TIDAK BERLAKU",
+            "method": None,
+            "note": "Altman Z-Score tidak berlaku untuk sektor perbankan/keuangan.",
+        }
+
+    ta = _finite_float(raw.get("total_assets"))
+    tl = _finite_float(raw.get("total_liabilities"))
+    wc = _finite_float(raw.get("working_capital"))
+    re_val = _finite_float(raw.get("retained_earnings"))
+    ebit = _finite_float(raw.get("ebit"))
+    mcap = _finite_float(raw.get("market_cap"))
+    rev = _finite_float(raw.get("revenue"))
+
+    if (
+        ta is not None and ta > 0
+        and tl is not None and tl > 0
+        and wc is not None
+        and re_val is not None
+        and ebit is not None
+        and mcap is not None and mcap >= 0
+        and rev is not None and rev >= 0
+    ):
+        x1 = wc / ta
+        x2 = re_val / ta
+        x3 = ebit / ta
+        x4 = mcap / tl
+        x5 = rev / ta
+        z = round(1.2 * x1 + 1.4 * x2 + 3.3 * x3 + 0.6 * x4 + 1.0 * x5, 2)
+        if z > 2.99:
+            zone = "AMAN"
+        elif z >= 1.81:
+            zone = "ABU-ABU"
+        else:
+            zone = "DISTRESS"
+        return {
+            "available": True,
+            "applicable": True,
+            "score": z,
+            "zone": zone,
+            "method": "altman_z_full",
+            "note": f"Altman Z-Score {z:.2f} ({zone}; batas aman >2,99, distress <1,81).",
+        }
+
+    # Proxy Altman Z'' (emerging market) hanya bila 4 rasio minimal tersedia
+    equity = _finite_float(raw.get("total_equity"))
+    if (
+        ta is not None and ta > 0
+        and tl is not None and tl > 0
+        and wc is not None
+        and re_val is not None
+        and ebit is not None
+        and equity is not None
+    ):
+        x1 = wc / ta
+        x2 = re_val / ta
+        x3 = ebit / ta
+        x4 = equity / tl
+        z = round(3.25 + 6.56 * x1 + 3.26 * x2 + 6.72 * x3 + 1.05 * x4, 2)
+        if z > 5.85:
+            zone = "AMAN"
+        elif z >= 4.15:
+            zone = "ABU-ABU"
+        else:
+            zone = "DISTRESS"
+        return {
+            "available": True,
+            "applicable": True,
+            "score": z,
+            "zone": zone,
+            "method": "altman_z_em_proxy",
+            "note": f"Altman Z'' EM {z:.2f} ({zone}; batas aman >5,85, distress <4,15).",
+        }
+
+    return {
+        "available": False,
+        "applicable": True,
+        "score": None,
+        "zone": "TIDAK TERSEDIA",
+        "method": None,
+        "note": "Komponen neraca Altman Z-Score (total aset/liabilitas/EBIT/modal kerja) belum lengkap.",
+    }
+
+
+def fair_value_range(f: dict | None, price: float | None = None) -> dict:
+    """Rentang Nilai Wajar Bear / Base / Bull berbasis patokan PER & PBV sektor (Fase 3b).
+
+    Menampilkan rentang (bukan angka tunggal kaku) dengan band ±25% di sekitar
+    median sektor BEI. Mengembalikan `available: False` bila EPS/BVPS/harga tidak cukup.
+    """
+    raw = f or {}
+    px = _finite_float(price if price is not None else raw.get("price"))
+    per = _finite_float(raw.get("per"))
+    pbv = _finite_float(raw.get("pbv"))
+    eps = _finite_float(raw.get("eps"))
+    bvps = _finite_float(raw.get("bvps"))
+    if eps is None and px is not None and px > 0 and per is not None and per > 0:
+        eps = px / per
+    if bvps is None and px is not None and px > 0 and pbv is not None and pbv > 0:
+        bvps = px / pbv
+
+    sec = str(raw.get("sector") or "").strip().lower()
+    bench_per, bench_pbv, sec_key = 12.0, 1.5, "default"
+    for key, pair in SECTOR_BENCHMARKS.items():
+        if key in sec:
+            sec_key, bench_per, bench_pbv = key, float(pair[0]), float(pair[1])
+            break
+
+    bases: list[float] = []
+    methods: list[str] = []
+    if eps is not None and eps > 0:
+        bases.append(eps * bench_per)
+        methods.append(f"PER sektor {bench_per:.0f}x")
+    if bvps is not None and bvps > 0:
+        roe = normalize_roe(raw.get("roe"), unit=raw.get("roe_unit"))
+        # Penyesuaian residual income ringan bila ROE jauh di atas/bawah hurdle 12%
+        pbv_mult = bench_pbv
+        if roe is not None and roe > 0:
+            pbv_mult = max(0.5, min(bench_pbv * 1.6, bench_pbv * (roe / 12.0) ** 0.5))
+        bases.append(bvps * pbv_mult)
+        methods.append(f"PBV sektor ~{pbv_mult:.1f}x")
+
+    if not bases:
+        return {
+            "available": False,
+            "sector": sec_key,
+            "bear": None,
+            "base": None,
+            "bull": None,
+            "mos_base_pct": None,
+            "methods": [],
+            "note": "EPS & BVPS tidak tersedia — rentang Nilai Wajar tidak dapat dihitung.",
+        }
+
+    base_fv = sum(bases) / len(bases)
+    bear_fv = round(base_fv * 0.75, 2)
+    bull_fv = round(base_fv * 1.25, 2)
+    base_fv = round(base_fv, 2)
+    mos_pct = round(((base_fv - px) / base_fv) * 100.0, 1) if (px is not None and px > 0 and base_fv > 0) else None
+    return {
+        "available": True,
+        "sector": sec_key,
+        "bear": bear_fv,
+        "base": base_fv,
+        "bull": bull_fv,
+        "mos_base_pct": mos_pct,
+        "methods": methods,
+        "note": f"Rentang wajar ({', '.join(methods)}): Rp{bear_fv:,.0f}–Rp{bull_fv:,.0f} (Base Rp{base_fv:,.0f}).",
+    }
+
+
 def sector_relative_valuation(f: dict | None) -> dict | None:
     """Bandingkan PER & PBV emiten terhadap patokan sektor BEI."""
     raw = f or {}
@@ -948,6 +1110,11 @@ def score_fundamentals(f: dict) -> dict:
         verdicts.append(
             f"🏛️ {qgate['title']}: {qgate['passed']}/{qgate['evaluated']} lolos ({qgate['label']})"
         )
+    altman = compute_altman_z(f)
+    if altman.get("available"):
+        emj = "🔴" if altman["zone"] == "DISTRESS" else ("🟢" if altman["zone"] == "AMAN" else "🟡")
+        verdicts.append(f"{emj} {altman['note']}")
+    fv_range = fair_value_range(f)
     return {
         "pct": round(raw),
         "base_pct": round(base_raw),
@@ -957,6 +1124,8 @@ def score_fundamentals(f: dict) -> dict:
         "forensic": cf,
         "quarterly": qt,
         "quality_gate": qgate,
+        "altman_z": altman,
+        "fair_value_range": fv_range,
         "forensic_penalty": forensic_penalty,
         "forensic_flags": list(cf.get("forensic_flags") or []) + list(qt.get("forensic_flags") or []) + (["corp_action_override"] if ov_flags else []),
         "corp_override": ov,

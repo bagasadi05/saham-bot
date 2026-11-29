@@ -90,20 +90,78 @@ def buy_zones(ind: pd.DataFrame) -> list[str]:
     return zones
 
 
-def build_zone_message(symbol: str, zones: list[str], snap: dict,
-                       sl: float | None = None,
-                       tp: float | None = None) -> str:
-    """Pesan saat emiten MASUK zona beli (bukan tiap scan)."""
+def zone_distance_pct(ind: pd.DataFrame, zones: list[str]) -> float | None:
+    """Selisih persentase terdekat antara close saat ini dan batas zona pemicu (Aturan 7)."""
+    if len(ind) < 25 or not zones:
+        return None
+    last, prev = ind.iloc[-1], ind.iloc[-2]
+    close = _f(last.get("close"))
+    if close is None or close <= 0:
+        return None
+    dists: list[float] = []
+    if "support" in zones:
+        low20 = _f(prev.get("low20"))
+        if low20 and low20 > 0:
+            dists.append(abs(close - low20) / low20 * 100.0)
+    if "breakout" in zones:
+        high20 = _f(prev.get("high20"))
+        if high20 and high20 > 0:
+            dists.append(abs(close - high20) / high20 * 100.0)
+    return round(min(dists), 2) if dists else None
+
+
+def build_zone_message(
+    symbol: str,
+    zones: list[str],
+    snap: dict,
+    sl: float | None = None,
+    tp: float | None = None,
+    *,
+    fund_verdict: str | None = None,
+    fund_reason: str | None = None,
+    provisional_label: str | None = None,
+    zone_margin_pct: float | None = None,
+) -> str:
+    """Pesan saat emiten MASUK zona beli (dengan guard Aturan 7 & Aturan 8)."""
     sym = html.escape(str(symbol))
     close = float(snap["close"])
     ret = snap.get("ret1d")
-    lines = [f"🎯 <b>MASUK ZONA BELI</b> — <b>{sym}</b>",
-             f"Harga: <b>Rp{close:,.0f}</b>".replace(",", ".")
-             + (f" ({ret:+.2f}% hari ini)" if ret is not None else ""),
-             "", "Zona yang terpicu:"]
+    fv = str(fund_verdict or "").upper().strip()
+    is_conflict = fv in ("HINDARI", "TUNGGU")
+    is_thin_provisional = bool(
+        provisional_label and zone_margin_pct is not None and abs(float(zone_margin_pct)) < 1.0
+    )
+
+    if is_conflict:
+        header = f"⚠️ <b>ZONA PANTAU (Konflik Fundamental: {html.escape(fv)})</b> — <b>{sym}</b>"
+    elif is_thin_provisional:
+        header = f"⏳ <b>ZONA BELI (Menunggu Konfirmasi Close Final)</b> — <b>{sym}</b>"
+    else:
+        header = f"🎯 <b>MASUK ZONA BELI</b> — <b>{sym}</b>"
+
+    lines = [
+        header,
+        f"Harga: <b>Rp{close:,.0f}</b>".replace(",", ".")
+        + (f" ({ret:+.2f}% hari ini)" if ret is not None else ""),
+    ]
+    if provisional_label:
+        lines.append(f"Status harga: <i>{html.escape(str(provisional_label))}</i>")
+        if is_thin_provisional:
+            lines.append(
+                f"⏳ Selisih tipis ({float(zone_margin_pct):.2f}% &lt; 1% dari batas zona) "
+                "— menunggu konfirmasi close final pasca 16:20 WIB."
+            )
+    if is_conflict:
+        reason_txt = f" ({html.escape(str(fund_reason))})" if fund_reason else ""
+        lines.append(
+            f"🚫 <b>Konflik Aturan 8:</b> harga masuk zona teknikal, TAPI vonis fundamental "
+            f"masih <b>{html.escape(fv)}</b>{reason_txt}. Dicatat sebagai <b>zona pantau</b>, "
+            "bukan sinyal beli sampai vonis dicabut oleh analisis baru."
+        )
+    lines += ["", "Zona yang terpicu:"]
     for z in zones:
         lines.append("  " + html.escape(ZONE_LABEL.get(z, z)))
-    if sl and tp:
+    if sl and tp and not is_conflict:
         lines += ["", f"Level rencana: SL Rp{sl:,.0f} (1xATR) · TP "
                   f"Rp{tp:,.0f} (2xATR)".replace(",", ".")]
     lines += ["", "<i>Ini titik perhatian, bukan instruksi beli. Cek dulu "

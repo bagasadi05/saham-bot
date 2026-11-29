@@ -114,6 +114,56 @@ def now_wib() -> dt.datetime:
     return dt.datetime.now(WIB)
 
 
+def close_status(now: dt.datetime | None = None) -> dict:
+    """Status finalitas harga penutupan BEI (Aturan 7).
+
+    Pre-closing (15:50–15:59:59), random closing, dan post-trading (16:02–16:15)
+    ditambah buffer feed lag hingga 16:20 WIB ditandai sebagai `provisional_close`
+    agar sinyal/alert zona tidak mengeksekusi angka penutupan sementara.
+    """
+    cur = now or now_wib()
+    if cur.tzinfo is None:
+        cur = cur.replace(tzinfo=WIB)
+    else:
+        cur = cur.astimezone(WIB)
+    hhmm = cur.strftime("%H:%M")
+    if not is_trading_day(cur.date()):
+        return {
+            "is_provisional": False,
+            "phase": "closed",
+            "label": "penutupan final (hari libur/akhir pekan)",
+            "time_wib": hhmm,
+        }
+    mins = cur.hour * 60 + cur.minute
+    if mins < OPEN_MINUTE:
+        return {
+            "is_provisional": False,
+            "phase": "pre_open",
+            "label": "penutupan final (hari bursa sebelumnya)",
+            "time_wib": hhmm,
+        }
+    if mins < 15 * 60 + 50:
+        return {
+            "is_provisional": True,
+            "phase": "intraday",
+            "label": f"harga berjalan intraday ({hhmm} WIB)",
+            "time_wib": hhmm,
+        }
+    if mins <= 16 * 60 + 20:
+        return {
+            "is_provisional": True,
+            "phase": "provisional_close",
+            "label": f"penutupan sementara ({hhmm} WIB)",
+            "time_wib": hhmm,
+        }
+    return {
+        "is_provisional": False,
+        "phase": "final_close",
+        "label": f"penutupan final ({hhmm} WIB)",
+        "time_wib": hhmm,
+    }
+
+
 def _coerce_date(val) -> dt.date | None:
     if val is None:
         return None

@@ -241,6 +241,21 @@ def is_ara_locked(price: float, prev_close: float, day: _dt.date | None,
     return p >= ara_price - 1e-9
 
 
+def is_arb_locked(price: float, prev_close: float, day: _dt.date | None,
+                  *, board: str = "regular") -> bool:
+    """True bila harga sudah mentok lantai ARB resmi BEI (basis prev_close + ceil_tick)."""
+    if not prev_close or not math.isfinite(float(prev_close)) or float(prev_close) <= 0:
+        return False
+    p = float(price)
+    prev = float(prev_close)
+    if not math.isfinite(p) or p >= prev:
+        return False
+    floor_p = arb_floor_price(prev, day, board=board)
+    if floor_p <= 0 or floor_p >= prev:
+        return False
+    return p <= floor_p + 1e-9
+
+
 def _is_special_board(board: str | None) -> bool:
     b = (board or "").strip().lower()
     return any(tok in b for tok in ("pemantauan", "khusus", "fca", "akselerasi"))

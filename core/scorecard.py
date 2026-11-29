@@ -300,8 +300,67 @@ def summarize(rows: list[dict], horizon: int = HORIZON) -> dict:
     result["edge"] = round(beli - base, 2) if beli is not None and base is not None else None
     result["jual_edge"] = round(jual - base, 2) if jual is not None and base is not None else None
     result["live_ic"] = live_ic(rows, horizon=horizon)
+    result["ic_drift"] = detect_ic_drift(rows, horizon=horizon)
     result["quintiles"] = summarize_by_quintile(rows)
     return result
+
+
+def detect_ic_drift(
+    rows: list[dict],
+    *,
+    horizon: int = HORIZON,
+    window_dates: int = 60,
+    min_dates: int = 15,
+    min_ic: float = 0.0,
+    min_thac: float = 1.0,
+) -> dict:
+    """Pantau degradasi (drift) Live IC pada jendela tanggal terbaru (Fase 6)."""
+    if not rows:
+        return {
+            "status": "INSUFFICIENT_DATA",
+            "is_drifting": False,
+            "n_dates": 0,
+            "window_dates": window_dates,
+            "mean_ic": None,
+            "t_hac": None,
+            "reason": "Belum ada histori sinyal tertutup di scan_history.",
+        }
+    dates = sorted({str(r.get("trade_date") or "") for r in rows if r.get("trade_date")})
+    recent_dates = set(dates[-max(1, int(window_dates)):])
+    recent_rows = [r for r in rows if str(r.get("trade_date") or "") in recent_dates]
+    lic = live_ic(recent_rows, horizon=horizon)
+    n_dates = int(lic.get("n_dates") or 0)
+    mean_ic = lic.get("mean")
+    t_hac = lic.get("t_hac")
+    if n_dates < min_dates or mean_ic is None:
+        return {
+            "status": "INSUFFICIENT_DATA",
+            "is_drifting": False,
+            "n_dates": n_dates,
+            "window_dates": window_dates,
+            "mean_ic": mean_ic,
+            "t_hac": t_hac,
+            "reason": f"Baru {n_dates}/{min_dates} tanggal bursa tertutup; belum cukup untuk deteksi drift.",
+        }
+    drifting = (float(mean_ic) < float(min_ic)) or (
+        t_hac is not None and float(t_hac) < float(min_thac)
+    )
+    if drifting:
+        reason = (
+            f"Live IC {window_dates}h melemah ({mean_ic:+.4f}, t_hac={t_hac}) "
+            f"di bawah ambang (IC>={min_ic:.2f}, t_hac>={min_thac:.1f}) — tahan eskalasi ukuran posisi."
+        )
+    else:
+        reason = f"Live IC {window_dates}h terjaga ({mean_ic:+.4f}, t_hac={t_hac})."
+    return {
+        "status": "DRIFT_WARNING" if drifting else "IN_CONTROL",
+        "is_drifting": drifting,
+        "n_dates": n_dates,
+        "window_dates": window_dates,
+        "mean_ic": mean_ic,
+        "t_hac": t_hac,
+        "reason": reason,
+    }
 
 
 def _bootstrap_mean_ci95(vals: list[float], iters: int = 500) -> tuple[float | None, float | None]:

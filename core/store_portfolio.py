@@ -880,3 +880,90 @@ def set_risk_limits(
     return pos, sec
 
 
+# ---------------------- Aturan 6 & 9: Daftar Order Aktif (tanpa migrasi DB)
+_ORDERS_KEY = "pending_orders_json"
+
+
+def list_pending_orders(chat_id: int | str) -> list[dict]:
+    """Muat daftar order antrean/bracket manual dari chat_settings."""
+    cid = str(chat_id)
+    with _store._db() as conn:
+        row = conn.execute(
+            "SELECT value FROM chat_settings WHERE chat_id=? AND key=?",
+            (cid, _ORDERS_KEY),
+        ).fetchone()
+    if not row or not row["value"]:
+        return []
+    try:
+        items = json.loads(row["value"])
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return []
+    return items if isinstance(items, list) else []
+
+
+def save_pending_order(
+    chat_id: int | str,
+    *,
+    ticker: str,
+    side: str = "BELI",
+    lots: int = 1,
+    price: float = 0.0,
+    validity: str = "UNVERIFIED",
+    placed_date: str | None = None,
+    gtd_date: str | None = None,
+    note: str = "",
+) -> dict:
+    """Catat antrean order manual (DAY/GTC/GTD/BRACKET_180D/UNVERIFIED)."""
+    from core import jurnal as _jurnal, marketcal as _mcal
+
+    t = str(ticker or "").upper().replace(".JK", "").strip()
+    if not t:
+        raise ValueError("kode emiten wajib diisi")
+    n, p = _check_lot_price(lots, price)
+    val = str(validity or "UNVERIFIED").upper().strip()
+    if val not in _jurnal.ORDER_VALIDITY_TYPES:
+        val = "UNVERIFIED"
+    pdate = str(placed_date or _mcal.now_wib().date().isoformat())[:10]
+    items = list_pending_orders(chat_id)
+    next_id = max((int(it.get("id") or 0) for it in items), default=0) + 1
+    rec = {
+        "id": next_id,
+        "ticker": t,
+        "side": "JUAL" if str(side).upper().strip() == "JUAL" else "BELI",
+        "lots": n,
+        "price": round(p, 4),
+        "validity": val,
+        "placed_date": pdate,
+        "gtd_date": str(gtd_date)[:10] if gtd_date else None,
+        "note": str(note or "").strip()[:160],
+        "created_at": _stamp(),
+    }
+    items.append(rec)
+    cid = str(chat_id)
+    with _store._db() as conn:
+        _store._ensure_chat(conn, cid)
+        conn.execute(
+            "INSERT INTO chat_settings(chat_id, key, value) VALUES (?, ?, ?) "
+            "ON CONFLICT(chat_id, key) DO UPDATE SET value=excluded.value",
+            (cid, _ORDERS_KEY, json.dumps(items, ensure_ascii=False)),
+        )
+    return rec
+
+
+def delete_pending_order(chat_id: int | str, order_id: int) -> bool:
+    """Hapus satu order dari daftar pantauan antrean manual."""
+    items = list_pending_orders(chat_id)
+    kept = [it for it in items if int(it.get("id") or 0) != int(order_id)]
+    if len(kept) == len(items):
+        return False
+    cid = str(chat_id)
+    with _store._db() as conn:
+        _store._ensure_chat(conn, cid)
+        conn.execute(
+            "INSERT INTO chat_settings(chat_id, key, value) VALUES (?, ?, ?) "
+            "ON CONFLICT(chat_id, key) DO UPDATE SET value=excluded.value",
+            (cid, _ORDERS_KEY, json.dumps(kept, ensure_ascii=False)),
+        )
+    return True
+
+

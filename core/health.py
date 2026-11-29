@@ -12,7 +12,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from core import marketcal, store
+from core import marketcal, pricing, scorecard, store
 
 MAX_STALE_TRADING_DAYS = max(1, int(os.getenv("SAHAMBOT_HEALTH_STALE_DAYS", "3") or 3))
 
@@ -21,10 +21,13 @@ def check_data_health(
     *,
     meta: dict[str, Any] | None = None,
     today: dt.date | None = None,
+    now: dt.datetime | None = None,
+    closed_history: list[dict] | None = None,
 ) -> dict[str, Any]:
     """Audit kesehatan & kesegaran data aplikasi secara offline dan cepat."""
     scan_meta = meta if isinstance(meta, dict) else (store.market_scan_meta() or {})
-    now_date = today or marketcal.now_wib().date()
+    cur_now = now or marketcal.now_wib()
+    now_date = today or cur_now.date()
 
     trade_date_str = str(scan_meta.get("trade_date") or "").strip()[:10]
     scanned_at = str(scan_meta.get("scanned_at") or "").strip()
@@ -51,11 +54,31 @@ def check_data_health(
             is_stale = True
             warnings.append("Format tanggal snapshot /scan tidak valid.")
 
+    cs = marketcal.close_status(cur_now)
+    arb_warn = pricing.window_expiry_warning(days_warn=35, day=now_date)
+    if arb_warn:
+        warnings.append(arb_warn)
+
+    try:
+        hist_rows = closed_history if closed_history is not None else store.load_closed_scan_history()
+    except Exception:
+        hist_rows = []
+    drift = scorecard.detect_ic_drift(hist_rows or [])
+    if drift.get("is_drifting") and drift.get("reason"):
+        warnings.append(str(drift["reason"]))
+
     root = Path(__file__).resolve().parent.parent
     onnx_ready = (root / "models" / "indo-fin-roberta" / "model_quantized.onnx").is_file()
     eodhd_ready = bool(os.environ.get("EODHD_API_KEY", "").strip())
 
-    status = "STALE" if is_stale else "HEALTHY"
+    if is_stale:
+        status = "STALE"
+    elif drift.get("is_drifting"):
+        status = "DRIFT_WARNING"
+    else:
+        status = "HEALTHY"
+
+    banner_text = warnings[0] if warnings else None
     return {
         "status": status,
         "is_stale": is_stale,
@@ -65,7 +88,11 @@ def check_data_health(
         "max_stale_trading_days": MAX_STALE_TRADING_DAYS,
         "scan_ok": n_ok,
         "scan_failed": n_failed,
+        "close_status": cs,
+        "arb_window_warning": arb_warn,
+        "ic_drift": drift,
         "eodhd_fallback": eodhd_ready,
         "onnx_ml_ready": onnx_ready,
         "warnings": warnings,
+        "banner_text": banner_text,
     }

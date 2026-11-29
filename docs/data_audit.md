@@ -88,3 +88,29 @@ Dijalankan melalui `python research/evaluate_powerscore.py --offline` (11 emiten
 
 - **Kesimpulan Fase 3a:** **Momentum 12-1** adalah satu-satunya kandidat yang menaikkan IC sekaligus *alpha net* secara konsisten, sedangkan `log_adtv` justru menurunkan IC & alpha (dibuang). Sesuai disiplin anti-overfitting, `core/relatif.py` tetap dibekukan sampai `plus_mom_12_1` diuji pada dataset 10 tahun penuh LQ45 dan lolos gerbang `DSR >= 0,95`.
 - **Modul Produksi Baru Fase 3–6:** `core/risk_flags.py` (deteksi saham gorengan / `RISIKO_SPEKULATIF` masuk veto `/cek`), `core/risk.py` (`days_to_exit` + `stress_test_portfolio` tampil di Desktop Modern), dan `core/health.py` (Data Health Monitor terpasang di `GET /api/health`).
+
+---
+
+## 6. Hasil Audit 10 Tahun Penuh (2026-11-29) — Survivorship Bias & Uji Momentum 12-1
+
+### A. Audit *Survivorship Bias* LQ45 (`research/bias.py --membership research/lq45_membership_2016-2026.json --run`)
+Membandingkan universe statis LQ45 2026 (`45` emiten, `91.485` baris) vs keanggotaan historis *point-in-time* 2016–2026 (`91` dari `98` emiten historis tersedia di Yahoo, `97.918` baris):
+
+| Universe | Jumlah Emiten | Baris | IC Skor 9-Sinyal (`t_hac`) | Walk-Forward IC 12F | Q5−Q1 Spread / 20h |
+|---|---:|---:|---:|---:|---:|
+| **Statis LQ45 2026** | 45 | 91.485 | `+0,0125` (`0,93`) | `+0,0290` | `+0,633%` |
+| ***Point-in-Time* LQ45 2016–2026** | 91 | 97.918 | `-0,0114` (`-0,81`) | **`+0,0414`** | **`+0,897%`** |
+| **Selisih (Statis − PIT)** | — | — | — | `-0,0124` | `-0,264%` |
+
+- **Temuan utama:** Peringkat walk-forward 12 faktor justru **bertahan lebih kuat** pada universe *point-in-time* (`+0,0414` vs `+0,0290`; spread Q5−Q1 `+0,897%` vs `+0,633%`), sedangkan skor mentah 9 sinyal jatuh ke negatif (`-0,0114`).
+- **Keterbatasan tersisa:** 4 emiten historis *delisted*/suspensi panjang (`MYRX`, `SRIL`, `TRAM`, `WSKT`) tidak memiliki riwayat harga memadai di Yahoo (`0–149` bar) sehingga bias ekstrem sisi bawah tetap dicatat secara jujur.
+
+### B. Uji 10 Tahun Penuh Kandidat *Momentum 12-1* vs Model 12 Faktor Beku (`91.485` baris LQ45)
+
+| Varian | Mean IC | t-HAC | CI 95% Alpha Net (Block Bootstrap, 20 fase) | P(Alpha > 0) | Keputusan |
+|---|---:|---:|---|---:|---|
+| **`base_12f` (12F Beku)** | **`+0,0467`** | **`4,24`** | **`[+0,891%, +1,227%]`** | `100%` | **PERTAHANKAN BEKU** |
+| `plus_mom_25` (75% 12F + 25% Mom 12-1) | `+0,0461` | `3,63` | `[+0,782%, +1,051%]` | `100%` | **TOLAK** (IC & CI turun) |
+| `pure_mom_12_1` (Mom 12-1 murni) | `+0,0190` | `1,04` | `[-0,052%, +0,129%]` | `76,1%` | **TOLAK** (CI mencakup 0) |
+
+- **Kesimpulan:** Meskipun *Momentum 12-1* sempat tampak unggul pada sampel sempit 1 tahun 11 emiten, pada uji **10 tahun penuh (`91.485` baris)** penambahan *Momentum 12-1* justru **menurunkan** IC, `t_hac`, dan CI alpha neto. Bobot `core/relatif.py` tetap **BEKU**.

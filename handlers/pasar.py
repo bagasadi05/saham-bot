@@ -13,7 +13,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ChatAction
 from telegram.ext import ContextTypes
 
-from core import bandar, data, marketcal, news, pasar as pasarmod, store
+from core import bandar, data, health as healthmod, marketcal, news, pasar as pasarmod, store
 
 log = logging.getLogger("sahambuddy")
 
@@ -149,6 +149,20 @@ async def do_pasar(
     text = pasarmod.format_market_report(
         report, disclaimer=getattr(deps, "_SINYAL_DISCLAIMER", None)
     )
+    try:
+        dh = await asyncio.to_thread(
+            healthmod.check_data_health, meta=report.get("scan_meta")
+        )
+        warns = list(dh.get("warnings") or [])
+        cs = dh.get("close_status") or {}
+        if cs.get("phase") == "provisional_close":
+            warns.insert(0, f"Harga sore masih {cs.get('label')} — cek ulang pasca 16:20 WIB.")
+        if warns:
+            import html as _html
+            warn_lines = "\n".join(f"⚠️ <i>{_html.escape(str(w))}</i>" for w in warns[:3])
+            text = f"{text}\n\n{warn_lines}"
+    except Exception:
+        pass
     await deps.reply_long(
         msg,
         text,
