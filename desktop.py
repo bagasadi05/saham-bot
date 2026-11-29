@@ -881,6 +881,12 @@ class SahamBotDesktopApp(
                     self.var_status.set(f"[{key}] Gagal memuat: {data}")
                     if key == "scan":
                         messagebox.showwarning("Scan BEI", f"Scan gagal: {data}", parent=self.root)
+                    if key == "cek":
+                        # Jangan biarkan analisis ticker lama tampil tanpa penanda saat worker gagal
+                        try:
+                            self._apply_cek({"ok": False, "reason": str(data)})
+                        except Exception:
+                            log.exception("Render status gagal untuk cek")
                 else:
                     self._last_update_ts = datetime.now().strftime("%H:%M:%S")
                     handler = {
@@ -925,7 +931,7 @@ class SahamBotDesktopApp(
         self._auto_after_id = None
         if self._closing:
             return
-        if marketcal.is_market_open() or not self._last_market_pulse:
+        if marketcal.market_open() or not self._last_market_pulse:
             self.refresh_all()
         else:
             self.refresh_market()

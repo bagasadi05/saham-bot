@@ -17,6 +17,7 @@ from core.desktop_helpers import (
     _fmt_rp,
     _safe_float,
     _safe_int,
+    clean_ticker_input,
     record_desktop_execution,
 )
 from desktop_ui.widgets import (
@@ -319,7 +320,7 @@ class PortofolioTabMixin:
             messagebox.showerror("Batas Risiko Tidak Valid", str(exc), parent=self.root)
 
     def _submit_execution(self) -> None:
-        sym = self.var_port_ticker.get().strip().upper().replace(".JK", "")
+        sym = clean_ticker_input(self.var_port_ticker.get())
         side = self.var_port_side.get().strip().upper()
         raw_px = self.var_port_price.get().strip()
         px = textutil.parse_rupiah(raw_px)
@@ -329,7 +330,11 @@ class PortofolioTabMixin:
         notes = self.var_port_notes.get().strip()
 
         if not sym or px is None or px <= 0 or lots is None or int(lots) <= 0:
-            messagebox.showerror("Input Tidak Lengkap", "Isi kode ticker, harga valid > 0, dan lot >= 1.")
+            messagebox.showerror(
+                "Input Tidak Lengkap",
+                "Kode ticker tidak valid (huruf/angka maks 10), harga harus > 0, dan lot >= 1.",
+                parent=self.root,
+            )
             return
         n_lots = int(lots)
         cid = self._current_chat_id()

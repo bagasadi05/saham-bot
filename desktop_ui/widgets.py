@@ -9,7 +9,7 @@ from typing import Any, Callable
 import tkinter as tk
 from tkinter import font as tkfont, ttk
 
-from core.desktop_helpers import _parse_sort_key, _strip_html
+from core.desktop_helpers import _parse_sort_key, toast_ps_command
 
 # Palet UI/UX Financial Trading Terminal Dark (Slate + Tabular Mono)
 THEME = {
@@ -51,20 +51,7 @@ def send_windows_toast(title: str, body: str) -> bool:
     """Kirim notifikasi balon/toast Windows non-blocking via WinForms NotifyIcon."""
     if sys.platform != "win32":
         return False
-    clean_t = _strip_html(title)[:80].replace("'", "''")
-    clean_b = _strip_html(body)[:200].replace("'", "''")
-    ps = (
-        "Add-Type -AssemblyName System.Windows.Forms;"
-        "$n = New-Object System.Windows.Forms.NotifyIcon;"
-        "$n.Icon = [System.Drawing.SystemIcons]::Information;"
-        "$n.BalloonTipIcon = 'Info';"
-        f"$n.BalloonTipTitle = '{clean_t}';"
-        f"$n.BalloonTipText = '{clean_b}';"
-        "$n.Visible = $true;"
-        "$n.ShowBalloonTip(4500);"
-        "Start-Sleep -Milliseconds 4800;"
-        "$n.Dispose()"
-    )
+    ps = toast_ps_command(title, body)
     try:
         try:
             import winsound

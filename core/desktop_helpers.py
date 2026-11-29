@@ -7,6 +7,7 @@ SQLite agar dapat diuji di lingkungan CI *headless* tanpa ``python3-tk``.
 """
 from __future__ import annotations
 
+import base64
 from datetime import datetime
 import html
 import re
@@ -37,6 +38,43 @@ ALERT_KIND_ORDER = (
 )
 
 SPINNER_FRAMES = ("⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏")
+
+TICKER_INPUT_RE = re.compile(r"^[A-Z0-9]{1,10}$")
+
+
+def clean_ticker_input(raw: Any) -> str | None:
+    """Normalisasi input ticker dari user; ``None`` bila tidak valid (huruf/angka maks 10)."""
+    if not isinstance(raw, str):
+        return None
+    code = raw.strip().upper().replace(".JK", "")
+    return code if TICKER_INPUT_RE.fullmatch(code) else None
+
+
+def _b64_utf16(text: str) -> str:
+    """Encode teks ke Base64 UTF-16LE agar aman disisipkan apa pun ke string perintah PowerShell."""
+    return base64.b64encode(text.encode("utf-16-le")).decode("ascii")
+
+
+def toast_ps_command(title: Any, body: Any) -> str:
+    """Bangun perintah PowerShell toast Windows.
+
+    Teks dikirim via Base64 (bukan interpolasi string) sehingga karakter
+    ``'``, backtick, ``$()``, atau ``"`` dari input tidak bisa menjadi perintah.
+    """
+    t_b64 = _b64_utf16(_strip_html(title)[:80])
+    b_b64 = _b64_utf16(_strip_html(body)[:200])
+    return (
+        "Add-Type -AssemblyName System.Windows.Forms;"
+        "$n = New-Object System.Windows.Forms.NotifyIcon;"
+        "$n.Icon = [System.Drawing.SystemIcons]::Information;"
+        "$n.BalloonTipIcon = 'Info';"
+        f"$n.BalloonTipTitle = [System.Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('{t_b64}'));"
+        f"$n.BalloonTipText = [System.Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('{b_b64}'));"
+        "$n.Visible = $true;"
+        "$n.ShowBalloonTip(4500);"
+        "Start-Sleep -Milliseconds 4800;"
+        "$n.Dispose()"
+    )
 
 # Alias nama sektor IDX-IC (Inggris, dipakai grafik rotasi) ke sektor Indonesia (snapshot /scan)
 SECTOR_ALIAS_IDX_IC = {

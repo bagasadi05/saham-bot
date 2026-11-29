@@ -231,3 +231,43 @@ def test_compute_scan_sectors_fallback():
     assert res["sectors"][0]["pct"] == 1.0
     assert res["sectors"][1]["name"] == "Energi"
     assert res["sectors"][1]["pct"] == -2.0
+
+
+# ---------------------------------------------------------------------------
+# Perbaikan audit: auto-refresh pasar, validasi ticker, toast anti-injeksi
+# ---------------------------------------------------------------------------
+
+def test_clean_ticker_input_validasi_charset():
+    assert dh.clean_ticker_input("bbca") == "BBCA"
+    assert dh.clean_ticker_input("BBCA.JK") == "BBCA"
+    assert dh.clean_ticker_input("  tlkm  ") == "TLKM"
+    assert dh.clean_ticker_input("") is None
+    assert dh.clean_ticker_input("   ") is None
+    assert dh.clean_ticker_input("X'><img src=x onerror=alert(1)>") is None
+    assert dh.clean_ticker_input("ABCDEFGHIJK") is None  # > 10 karakter
+    assert dh.clean_ticker_input("BB CA") is None
+    assert dh.clean_ticker_input(None) is None
+    assert dh.clean_ticker_input(123) is None
+
+
+def test_auto_tick_memakai_market_open_yang_ada():
+    """desktop.py tidak boleh memanggil marketcal.is_market_open (fungsi tidak ada):
+    auto-refresh akan AttributeError dan berhenti permanen."""
+    src = (_REPO_ROOT / "desktop.py").read_text(encoding="utf-8")
+    assert "marketcal.is_market_open" not in src
+    assert "marketcal.market_open(" in src
+    assert hasattr(marketcal, "market_open")
+
+
+def test_toast_ps_command_anti_injeksi():
+    import base64
+
+    evil = "X'; Remove-Item -Recurse C:\\; `$(calc) \"quoted\""
+    ps = dh.toast_ps_command(evil, evil)
+    # Teks berbahaya tidak boleh muncul mentah di perintah (hanya via Base64)
+    assert "Remove-Item" not in ps
+    assert "$(calc)" not in ps
+    assert "`$(calc)" not in ps
+    assert dh._b64_utf16(dh._strip_html(evil)[:80]) in ps
+    # Base64 harus decode kembali ke teks yang sudah di-strip HTML
+    assert base64.b64decode(dh._b64_utf16(evil)).decode("utf-16-le") == evil

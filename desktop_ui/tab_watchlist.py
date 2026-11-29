@@ -14,6 +14,7 @@ from core.desktop_helpers import (
     _fmt_arrow_pct,
     _fmt_num,
     _strip_html,
+    clean_ticker_input,
 )
 from desktop_ui.widgets import (
     FONT_SMALL,
@@ -205,8 +206,13 @@ class WatchlistTabMixin:
         _populate_tree(self.tree_watch, table_rows, empty_text=empty_msg)
 
     def _add_watchlist(self, sym: str | None = None) -> None:
-        code = (sym or self.var_watch_add.get()).strip().upper().replace(".JK", "")
+        code = clean_ticker_input(sym if sym is not None else self.var_watch_add.get())
         if not code:
+            messagebox.showerror(
+                "Ticker Tidak Valid",
+                "Kode saham hanya huruf/angka, maksimal 10 karakter (mis. BBCA).",
+                parent=self.root,
+            )
             return
         cid = self._current_chat_id()
         ok, items = store_watchlist.watchlist_add(cid, code)

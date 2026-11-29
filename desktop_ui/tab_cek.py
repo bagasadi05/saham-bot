@@ -26,6 +26,7 @@ from core.desktop_helpers import (
     _fmt_rp,
     _news_item_tag,
     _safe_float,
+    clean_ticker_input,
     format_plan_levels,
     format_pullback_sub,
 )
@@ -178,9 +179,13 @@ class CekTabMixin:
         body.add(right, stretch="always", minsize=400)
 
     def refresh_cek(self) -> None:
-        sym = self.var_cek_ticker.get().strip().upper().replace(".JK", "")
+        sym = clean_ticker_input(self.var_cek_ticker.get())
         if not sym:
-            messagebox.showinfo("Cek Emiten", "Masukkan kode ticker BEI (contoh: BBCA).")
+            messagebox.showinfo(
+                "Cek Emiten",
+                "Masukkan kode ticker BEI yang valid (huruf/angka, maks 10, contoh: BBCA).",
+                parent=self.root,
+            )
             return
         self.var_cek_ticker.set(sym)
         cid = self._current_chat_id()
@@ -297,7 +302,7 @@ class CekTabMixin:
             )
             lines.append(
                 f"Stop-Loss: {_fmt_num(plan.get('sl'), 0)} ({_fmt_pct(plan.get('sl_dist_pct'))})  |  "
-                f"Target TP: {_fmt_num(plan.get('tp'), 0)} (RR {plan.get('rr', 0):.2f}x)"
+                f"Target TP: {_fmt_num(plan.get('tp'), 0)} (RR {(_safe_float(plan.get('rr'), 0.0) or 0.0):.2f}x)"
             )
             lines.append(
                 f"Ukuran: {plan.get('lots', 0)} lot ({_fmt_rp(plan.get('buy_cost'))})  |  "
