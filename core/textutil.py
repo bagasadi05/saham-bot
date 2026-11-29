@@ -1,25 +1,30 @@
 """Utilitas teks untuk pesan Telegram."""
 from __future__ import annotations
 
+import math
 import re
 
 TELEGRAM_LIMIT = 4096
 
 
 def rupiah(v) -> str:
-    """Rupiah tanpa desimal, pemisah ribuan titik: Rp9.000 / — bila kosong."""
+    """Rupiah tanpa desimal, pemisah ribuan titik: Rp9.000 / — bila kosong atau bukan finite."""
     try:
         x = float(v)
     except (TypeError, ValueError):
+        return "—"
+    if not math.isfinite(x):
         return "—"
     return f"Rp{x:,.0f}".replace(",", ".")
 
 
 def rupiah_desimal(v) -> str:
-    """Rupiah dengan desimal hanya bila perlu: Rp1.080 / Rp1.944.000,50."""
+    """Rupiah dengan desimal hanya bila perlu: Rp1.080 / Rp1.944.000,50 / — bila bukan finite."""
     try:
         x = float(v)
     except (TypeError, ValueError):
+        return "—"
+    if not math.isfinite(x):
         return "—"
     if abs(x - round(x)) < 1e-9:
         return "Rp" + f"{x:,.0f}".replace(",", ".")
@@ -167,10 +172,11 @@ def parse_rupiah(tok: str) -> float | None:
         else:
             s = s.replace(".", "").replace(",", ".")      # 5.000.000,50 (Indonesia)
     elif mult > 1.0:
-        # Dengan akhiran jt/rb/k, koma/titik tunggal selalu desimal ("1,500jt" = 1,5jt)
-        if s.count(".") >= 2:
+        # Dengan akhiran jt/rb/k: titik = pemisah ribuan ("1.500jt" = 1,5 miliar),
+        # koma = desimal ("1,5jt" / "1,500jt" = 1,5 juta)
+        if s.count(".") >= 2 or re.search(r"\.\d{3}$", s):
             s = s.replace(".", "")
-        elif s.count(",") >= 2:
+        if s.count(",") >= 2:
             s = s.replace(",", "")
         else:
             s = s.replace(",", ".")

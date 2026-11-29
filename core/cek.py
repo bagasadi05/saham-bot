@@ -61,10 +61,14 @@ def _num(v) -> float | None:
         if not s:
             return None
         try:
-            # Format float standar ("12.34") atau integer ("1234")
-            if "," not in s and not re.fullmatch(r"-?\d{1,3}(?:\.\d{3})+", s):
+            if re.fullmatch(r"-?\d{1,3}(?:,\d{3})+(\.\d+)?", s):
+                # Format Inggris (ribuan pakai koma): "8,500" = 8500, bukan 8.5
+                x = float(s.replace(",", ""))
+            elif "," not in s and not re.fullmatch(r"-?\d{1,3}(?:\.\d{3})+", s):
+                # Format float standar ("12.34") atau integer ("1234")
                 x = float(s)
             else:
+                # Format Indonesia: "1.234.567" / "8,5"
                 x = float(s.replace(".", "").replace(",", "."))
         except ValueError:
             return None

@@ -8,11 +8,14 @@ data sudah basi.
 from __future__ import annotations
 
 import datetime as dt
+import logging
 import os
 from pathlib import Path
 from typing import Any
 
 from core import marketcal, pricing, scorecard, store
+
+log = logging.getLogger(__name__)
 
 MAX_STALE_TRADING_DAYS = max(1, int(os.getenv("SAHAMBOT_HEALTH_STALE_DAYS", "3") or 3))
 
@@ -60,8 +63,9 @@ def check_data_health(
         warnings.append(arb_warn)
 
     try:
-        hist_rows = closed_history if closed_history is not None else store.load_closed_scan_history()
+        hist_rows = closed_history if closed_history is not None else store.closed_scan_history("0000-01-01")
     except Exception:
+        log.warning("Gagal memuat histori scan tertutup untuk deteksi drift IC", exc_info=True)
         hist_rows = []
     drift = scorecard.detect_ic_drift(hist_rows or [])
     if drift.get("is_drifting") and drift.get("reason"):

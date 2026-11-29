@@ -90,6 +90,17 @@ def test_a6_kualitas_tolak_ekuitas_negatif_dan_cek_num_desimal():
     assert cek._num("1.234.567") == 1234567.0
 
 
+def test_cek_num_format_inggris_ribuan_koma():
+    # Payload BEI bisa berbahasa en-us: "8,500" = 8500 (ribuan), bukan 8.5
+    assert cek._num("8,500") == 8500.0
+    assert cek._num("1,234.56") == 1234.56
+    assert cek._num("-2,500") == -2500.0
+    # Koma desimal & format Indonesia tetap benar
+    assert cek._num("8,5") == 8.5
+    assert cek._num("1.234") == 1234.0
+    assert cek._num("12.34") == 12.34
+
+
 def test_a7_semua_topik_belajar_html_valid():
     bad_lt = re.compile(r"<(?!(?:/?(?:b|i|code)>))")
     for key, (title, body) in learn.TOPICS.items():

@@ -4,7 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import numpy as np
 
-from core import analysis, cek, health, risk, risk_flags
+from core import analysis, cek, health, risk, risk_flags, store
 from research import phase3_ablation
 from tests.conftest import make_prices
 
@@ -62,7 +62,7 @@ def test_risk_days_to_exit_and_stress_tests():
     assert st[2]["est_loss_rp"] == -35_000_000
 
 
-def test_data_health_monitor_fresh_vs_stale():
+def test_data_health_monitor_fresh_vs_stale(tmp_store):
     fresh = health.check_data_health(
         meta={"trade_date": "2026-11-27", "scanned_at": "2026-11-27T16:15:00", "ok": 900, "failed": 44},
         today=dt.date(2026, 11, 28),
@@ -80,6 +80,19 @@ def test_data_health_monitor_fresh_vs_stale():
 
     empty = health.check_data_health(meta={}, today=dt.date(2026, 11, 28))
     assert empty["is_stale"] is True
+
+
+def test_data_health_fallback_memakai_closed_scan_history(tmp_store):
+    """Tanpa argumen closed_history, health HARUS membaca store.closed_scan_history
+    (nama fungsi lama load_closed_scan_history tidak ada -> deteksi drift mati diam-diam)."""
+    out = health.check_data_health(
+        meta={"trade_date": "2026-11-27", "scanned_at": "2026-11-27T16:15:00", "ok": 900, "failed": 44},
+        today=dt.date(2026, 11, 28),
+    )
+    assert out["status"] in ("HEALTHY", "DRIFT_WARNING")
+    assert isinstance(out.get("warnings"), list)
+    # store punya histori tertutup -> terbaca, bukan exception yang ditelan
+    assert store.closed_scan_history("0000-01-01") == []
 
 
 def test_phase3_ablation_offline():

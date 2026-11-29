@@ -1,9 +1,25 @@
 """Test pemotongan pesan Telegram (core.textutil)."""
 from __future__ import annotations
 
+import math
+
 import pytest
 
 from core import textutil
+
+
+def test_rupiah_nan_inf_tidak_crash_dan_parse_rupiah_ribuan_titik():
+    assert textutil.rupiah(float("nan")) == "—"
+    assert textutil.rupiah(float("inf")) == "—"
+    assert textutil.rupiah_desimal(float("nan")) == "—"
+    assert textutil.rupiah_desimal(float("inf")) == "—"
+    assert textutil.rupiah(9000) == "Rp9.000"
+    assert textutil.rupiah_desimal(1080) == "Rp1.080"
+    assert not math.isfinite(float("nan"))
+    # Dengan akhiran: titik-3 = ribuan, koma = desimal
+    assert textutil.parse_rupiah("1.500jt") == 1_500_000_000.0
+    assert textutil.parse_rupiah("1,500jt") == 1_500_000.0
+    assert textutil.parse_rupiah("10.000k") == 10_000_000.0
 
 
 def _audit(parts, limit):
