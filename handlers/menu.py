@@ -122,29 +122,27 @@ def menu_text(mode: str = "pemula") -> str:
         return (
             f"⚡ <b>{brand}</b> · <i>Mode Expert</i>\n"
             "━━━━━━━━━━━━━━━━━━━━\n"
-            "• <b>Alat Analisis &amp; Kontrol Risiko</b>: <code>/cek</code> · <code>/analisis</code> · "
-            "<code>/rencana</code> · <code>/portofolio</code> · <code>/jurnal</code>\n"
-            "• <b>Penyaring Kandidat Statistik Tipis</b>: <code>/sinyal</code> · <code>/saran</code> · "
-            "<code>/paket</code> <i>(edge OOS tipis, wajib lolos <code>/cek</code>)</i>\n\n"
-            "<blockquote>⚠️ Alat bantu analisis &amp; manajemen risiko berbasis data, bukan penasihat "
-            "investasi maupun auto-trading. Selalu DYOR.</blockquote>"
+            "<b>Analisis &amp; Risiko</b> · <code>/cek</code> · <code>/analisis</code> · <code>/rencana</code>\n"
+            "<b>Pasar &amp; Scan</b> · <code>/scan</code> · <code>/sinyal</code> · <code>/saran</code> · <code>/pasar</code>\n"
+            "<b>Portofolio</b> · <code>/portofolio</code> · <code>/jurnal</code> · <code>/syariah</code>\n\n"
+            "<blockquote>🔄 Data basi? Tekan <b>Scan Pasar</b> atau kirim <code>/scan</code>.\n"
+            "⚠️ Alat bantu analisis berbasis data, bukan ajakan beli/jual &amp; tidak terhubung ke sekuritas. DYOR.</blockquote>"
         )
     return (
         f"✨ <b>{brand}</b> · <i>Asisten Saham BEI</i>\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
-        "Cek valuasi, cari kandidat beli, atau pantau saham yang kamu pegang "
-        "— bisa juga ketik langsung, mis. <code>BBCA layak beli?</code>\n\n"
+        "Pilih aksi di bawah atau ketik langsung (mis. <code>BBCA layak beli?</code>):\n\n"
         "🟢 <b>Saham Cocok Dibeli</b> — kandidat teratas berbasis data\n"
         "🔍 <b>Cek Nilai Saham</b> — mahal/murah, kas aman &amp; tren\n"
-        "🔴 <b>Cek Saham Jual</b> — evaluasi posisi &amp; batas risiko\n\n"
-        "<blockquote>💡 Baru mulai? Tekan <b>Pandu Aku Langkah demi Langkah</b>.\n"
-        "⚠️ Alat bantu analisis, bukan ajakan beli/jual &amp; tidak terhubung ke akun sekuritas. Selalu DYOR.</blockquote>"
+        "🔴 <b>Cek Saham Jual</b> — evaluasi posisi &amp; batas risiko\n"
+        "🔄 <b>Scan Pasar</b> — perbarui data seluruh saham BEI\n\n"
+        "<blockquote>⚠️ Alat bantu analisis, bukan ajakan beli/jual &amp; tidak terhubung ke akun sekuritas. Selalu DYOR.</blockquote>"
     )
 
 
 def main_menu_markup(mode: str = "pemula", syariah_only: bool = False) -> InlineKeyboardMarkup:
     sy_btn = InlineKeyboardButton(
-        "☪️ Saham: Syariah" if syariah_only else "🌐 Saham: Semua",
+        "☪️ Syariah: ON" if syariah_only else "🌐 Saham: Semua",
         callback_data="syariah:menu",
     )
     if _safe_mode(mode) == "expert":
@@ -152,21 +150,23 @@ def main_menu_markup(mode: str = "pemula", syariah_only: bool = False) -> Inline
             [InlineKeyboardButton("🛡️ Cek 6 Poin", callback_data="pick:cek"),
              InlineKeyboardButton("📊 Analisis", callback_data="pick:analisis")],
             [InlineKeyboardButton("📡 Sinyal IDX", callback_data="run:sinyal"),
-             InlineKeyboardButton("💡 Ide Harian", callback_data="run:saran")],
-            [InlineKeyboardButton("🎯 Hitung Lot", callback_data="sub:rencana"),
-             InlineKeyboardButton("💼 Portofolio", callback_data="run:portofolio")],
+             InlineKeyboardButton("🔄 Scan Pasar", callback_data="run:scan")],
+            [InlineKeyboardButton("💡 Ide Harian", callback_data="run:saran"),
+             InlineKeyboardButton("🎯 Hitung Lot", callback_data="sub:rencana")],
             [InlineKeyboardButton("🌐 Pasar", callback_data="run:pasar"),
-             InlineKeyboardButton("📒 Jurnal", callback_data="run:jurnal")],
-            [sy_btn,
-             InlineKeyboardButton("⚙️ Lainnya", callback_data="sub:more")],
+             InlineKeyboardButton("💼 Portofolio", callback_data="run:portofolio")],
+            [InlineKeyboardButton("📒 Jurnal", callback_data="run:jurnal"),
+             sy_btn],
+            [InlineKeyboardButton("⚙️ Alat & Pengaturan Lainnya", callback_data="sub:more")],
         ])
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("🟢 Cari Saham Beli", callback_data="guide:beli"),
+        [InlineKeyboardButton("🟢 Cari Beli", callback_data="guide:beli"),
          InlineKeyboardButton("🔍 Cek Saham", callback_data="guide:cek")],
         [InlineKeyboardButton("🔴 Cek Jual", callback_data="guide:jual"),
          InlineKeyboardButton("💼 Portofolio", callback_data="run:portofolio")],
-        [sy_btn,
-         InlineKeyboardButton("⚙️ Lainnya", callback_data="sub:more")],
+        [InlineKeyboardButton("🔄 Scan Pasar", callback_data="run:scan"),
+         sy_btn],
+        [InlineKeyboardButton("⚙️ Menu & Alat Lainnya", callback_data="sub:more")],
     ])
 
 def mode_text(cur_mode: str = "pemula") -> str:
@@ -566,7 +566,8 @@ def _submenu_content(group: str, modal: int) -> tuple[str, InlineKeyboardMarkup]
                 [InlineKeyboardButton("✨ Beli Berkualitas", callback_data="run:sinyal_bagus"),
                  InlineKeyboardButton("📡 Sinyal Pasar", callback_data="run:sinyal")],
                 [InlineKeyboardButton("🏭 Sektor Terkuat", callback_data="run:sektor"),
-                 InlineKeyboardButton("⬅️ Menu Utama", callback_data="menu")],
+                 InlineKeyboardButton("🔄 Scan Ulang Pasar", callback_data="run:scan")],
+                [InlineKeyboardButton("⬅️ Menu Utama", callback_data="menu")],
             ]),
         )
     if group == "rencana":
@@ -662,6 +663,8 @@ def _submenu_content(group: str, modal: int) -> tuple[str, InlineKeyboardMarkup]
             "⚙️ <b>Menu Lengkap SahamBuddy</b>\n\n"
             "Semua alat analisis, simulasi, dan fitur lanjutan ada di sini:",
             InlineKeyboardMarkup([
+                [InlineKeyboardButton("🔄 Scan Ulang Pasar BEI", callback_data="run:scan"),
+                 InlineKeyboardButton("📡 Sinyal Pasar IDX", callback_data="run:sinyal")],
                 [InlineKeyboardButton("🛡️ Cek Layak Beli", callback_data="pick:cek"),
                  InlineKeyboardButton("💰 Rincian Nilai", callback_data="pick:fundamental")],
                 [InlineKeyboardButton("📊 Analisis Lengkap", callback_data="pick:analisis"),

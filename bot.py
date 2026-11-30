@@ -429,14 +429,16 @@ async def _post_init(app: Application):
     from telegram import BotCommand
     try:
         await app.bot.set_my_commands([
-            BotCommand("menu", "Buka menu utama (tombol ringkas)"),
-            BotCommand("syariah", "Filter saham syariah (ISSI) vs semua"),
+            BotCommand("menu", "Buka menu utama"),
+            BotCommand("scan", "Scan ulang data pasar BEI"),
+            BotCommand("sinyal", "Sinyal pasar BEI (BELI / JUAL)"),
             BotCommand("cek", "Cek 6 poin layak beli: /cek BBCA"),
             BotCommand("analisis", "Grafik & analisis lengkap: /analisis BBCA"),
-            BotCommand("sinyal", "Sinyal pasar BEI (BELI / JUAL)"),
             BotCommand("saran", "Ide saham harian + ukuran lot"),
-            BotCommand("rencana", "Hitung lot & batas rugi: /rencana BBCA 5jt"),
+            BotCommand("rencana", "Hitung lot & SL/TP: /rencana BBCA 5jt"),
+            BotCommand("pasar", "Kondisi pasar & IHSG hari ini"),
             BotCommand("portofolio", "Catat & pantau portofolio"),
+            BotCommand("syariah", "Filter saham syariah (ISSI) vs semua"),
             BotCommand("mode", "Ganti tampilan: pemula / expert"),
             BotCommand("help", "Panduan singkat & semua perintah"),
         ])
