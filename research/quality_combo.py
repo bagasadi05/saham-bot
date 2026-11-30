@@ -75,8 +75,16 @@ def _load_regime_context(path: Path) -> dict | None:
             return None
         return {
             "source": path.name,
-            "best_variant": data.get("best_variant") or data.get("recommended"),
-            "modes": data.get("modes") if isinstance(data.get("modes"), dict) else None,
+            "best_variant": (
+                data.get("best_variant")
+                or data.get("recommended")
+                or data.get("recommended_rule_by_calmar")
+            ),
+            "modes": (
+                data.get("modes")
+                if isinstance(data.get("modes"), dict)
+                else data.get("rules") if isinstance(data.get("rules"), dict) else None
+            ),
         }
     except (OSError, ValueError, json.JSONDecodeError):
         return None

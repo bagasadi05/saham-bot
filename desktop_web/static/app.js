@@ -231,7 +231,7 @@ async function openMobileModal() {
       wrap.innerHTML = urls.map(u => `<div class="p-2.5 rounded-lg bg-slate-900/90 border border-slate-800 flex items-center justify-between gap-2">
         <div class="min-w-0">
           <div class="text-[10px] text-slate-400">${esc(u.label)}</div>
-          <div class="mono text-xs font-bold text-sky-300 truncate">${u.url}</div>
+          <div class="mono text-xs font-bold text-sky-300 truncate">${esc(u.url)}</div>
         </div>
         <button data-x="${esc(u.url)}" onclick="navigator.clipboard.writeText(this.dataset.x);showToast('URL disalin')" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200 cursor-pointer shrink-0">Salin</button>
       </div>`).join('');
@@ -1509,7 +1509,7 @@ async function loadCek() {
     document.getElementById('cek-filing-note').textContent = fund.filing_note || '';
     const fNotes = fund.notes || [];
     document.getElementById('cek-fund-notes').innerHTML = fNotes.length
-      ? fNotes.map(n => `<div class="px-2.5 py-1.5 rounded-lg bg-slate-900/70 border border-slate-800/70">${n}</div>`).join('')
+      ? fNotes.map(n => `<div class="px-2.5 py-1.5 rounded-lg bg-slate-900/70 border border-slate-800/70">${san(n)}</div>`).join('')
       : `<div class="text-slate-500">Data fundamental rinci tidak tersedia untuk emiten ini.</div>`;
 
     // Peer Se-Sektor Chips
@@ -1538,7 +1538,7 @@ async function loadCek() {
     document.getElementById('cek-bear').innerHTML = (cek.bear_points?.length ? cek.bear_points : ['Tidak ada risiko mayor']).map(x => `<li>${san(x)}</li>`).join('');
     document.getElementById('cek-items').innerHTML = (cek.items || []).map(it => {
       const c = it.status === 'ok' ? 'text-emerald-400' : (it.status === 'bad' ? 'text-rose-400' : (it.status === 'warn' ? 'text-amber-400' : 'text-slate-500'));
-      return `<div class="flex justify-between gap-2 border-b border-slate-800/60 pb-1.5"><span class="text-slate-400">${esc(it.label)}</span><span class="font-semibold text-right ${c}">${it.headline}</span></div>`;
+      return `<div class="flex justify-between gap-2 border-b border-slate-800/60 pb-1.5"><span class="text-slate-400">${esc(it.label)}</span><span class="font-semibold text-right ${c}">${san(it.headline)}</span></div>`;
     }).join('');
 
     renderTvChart(d.candles || [], plan, d.poc_60d);
@@ -1792,8 +1792,8 @@ function renderSimpleAndFairValue(d) {
     document.getElementById('sim-pillars').innerHTML = pillars.map(([title, p], idx) => {
       const c = _toneCls(p?.tone);
       return `<div id="sim-p-${idx}" class="rounded-lg border p-2.5 ${c.border}">
-        <div class="flex items-center justify-between gap-1"><span class="text-[10px] uppercase text-slate-400 font-semibold">${title}</span><span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${c.pill}">${p?.status || '—'}</span></div>
-        <div class="text-[11px] text-slate-200 mt-1 leading-snug">${p?.text || '—'}</div>
+        <div class="flex items-center justify-between gap-1"><span class="text-[10px] uppercase text-slate-400 font-semibold">${esc(title)}</span><span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${c.pill}">${esc(p?.status || '—')}</span></div>
+        <div class="text-[11px] text-slate-200 mt-1 leading-snug">${esc(p?.text || '—')}</div>
       </div>`;
     }).join('');
   }
@@ -1812,7 +1812,7 @@ function renderSimpleAndFairValue(d) {
     fvBadge.className = `px-2 py-0.5 rounded-full text-[10px] font-bold ${fc.pill}`;
     fvBody.innerHTML = `<div class="flex items-baseline justify-between gap-2 mb-1">
         <span class="mono text-lg font-bold ${fc.text}">${fmtRp(fv.fair_value)}</span>
-        <span class="text-[10px] text-slate-400">${fv.method || ''}${fv.haircut_pct ? ` · haircut -${fv.haircut_pct}%` : ''}</span>
+        <span class="text-[10px] text-slate-400">${esc(fv.method || '')}${fv.haircut_pct ? ` · haircut -${fv.haircut_pct}%` : ''}</span>
       </div>
       <div class="text-[11px] text-slate-300 leading-snug">${esc(fv.note || '')}</div>`;
   }
@@ -2633,14 +2633,14 @@ async function loadCompare() {
     const rows = [
       ['Harga Terakhir', it => `<b class="mono text-white">${fmtRp(it.close)}</b>`],
       ['Return 1H / 20H', it => `<span class="mono ${(it.ret1d||0)>=0?'text-emerald-400':'text-rose-400'}">${fmtPct(it.ret1d)}</span> · <span class="mono ${it.ret20d===bestRet20?'text-emerald-300 font-bold':'text-slate-300'}">${fmtPct(it.ret20d)}</span>`],
-      ['Verdict Ceklist', it => `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${it.verdict==='LAYAK'?'bg-emerald-500/20 text-emerald-300':(it.verdict==='HINDARI'?'bg-rose-500/20 text-rose-300':'bg-amber-500/20 text-amber-300')}">${it.verdict} (${it.points ?? '-'} pt)</span>`],
-      ['PowerScore', it => `<span class="mono ${it.powerscore_pct===bestPs?'text-emerald-400 font-bold':'text-slate-200'}">${it.powerscore_rating || '—'} (${it.powerscore_pct ?? '—'}%)</span>`],
+      ['Verdict Ceklist', it => `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${it.verdict==='LAYAK'?'bg-emerald-500/20 text-emerald-300':(it.verdict==='HINDARI'?'bg-rose-500/20 text-rose-300':'bg-amber-500/20 text-amber-300')}">${esc(it.verdict)} (${it.points ?? '-'} pt)</span>`],
+      ['PowerScore', it => `<span class="mono ${it.powerscore_pct===bestPs?'text-emerald-400 font-bold':'text-slate-200'}">${esc(it.powerscore_rating || '—')} (${it.powerscore_pct ?? '—'}%)</span>`],
       ['Skor Fundamental', it => `<span class="mono ${it.fund_pct===bestFund?'text-emerald-400 font-bold':'text-slate-200'}">${it.fund_pct != null ? Math.round(it.fund_pct) + '%' : '—'}</span>`],
       ['FCF Yield / EV-EBITDA', it => `<span class="mono text-slate-300">${it.fcf_yield != null ? Number(it.fcf_yield).toFixed(1) + '%' : '—'} · ${it.ev_ebitda != null ? Number(it.ev_ebitda).toFixed(1) + 'x' : '—'}</span>`],
       ['RSI (14)', it => `<span class="mono text-sky-300">${it.rsi != null ? Number(it.rsi).toFixed(1) : '—'}</span>`],
       ['Entry / SL / TP', it => `<span class="mono"><span class="text-sky-300">${fmtNum(it.entry)}</span> / <span class="text-rose-400">${fmtNum(it.sl)}</span> / <span class="text-emerald-400">${fmtNum(it.tp)}</span></span>`],
       ['Risk : Reward', it => `<span class="mono ${it.rr===bestRr?'text-emerald-400 font-bold':'text-slate-300'}">${it.rr ? '1 : ' + Number(it.rr).toFixed(2) : '—'}</span>`],
-      ['Bandar 1H / 7H (MCP)', it => it.bandar_1d ? `<span class="text-slate-200">${it.bandar_1d} / ${it.bandar_7d || '—'}</span>` : '<span class="text-slate-500">MCP Off</span>'],
+      ['Bandar 1H / 7H (MCP)', it => it.bandar_1d ? `<span class="text-slate-200">${esc(it.bandar_1d)} / ${esc(it.bandar_7d || '—')}</span>` : '<span class="text-slate-500">MCP Off</span>'],
       ['Asing Net (MCP)', it => it.fnet != null ? `<span class="mono ${it.fnet>=0?'text-emerald-400':'text-rose-400'}">${it.fnet>=0?'+':'-'}${fmtCompactRp(Math.abs(it.fnet))}</span>` : '<span class="text-slate-500">—</span>'],
       ['Syariah (ISSI)', it => it.syariah ? '<span class="text-emerald-400 font-semibold">Ya (ISSI)</span>' : '<span class="text-slate-500">Non-ISSI</span>'],
     ];
@@ -2649,7 +2649,7 @@ async function loadCompare() {
       <thead class="border-b border-slate-800">
         <tr>
           <th class="px-3 py-3 text-slate-400 uppercase text-[11px] w-44">Metrik</th>
-          ${items.map(it => `<th class="px-3 py-3"><div class="flex items-center justify-between gap-2"><div><button data-x="${esc(it.ticker)}" onclick="openCek(this.dataset.x)" class="mono text-sm font-bold text-sky-300 hover:underline cursor-pointer">${esc(it.ticker)}</button><div class="text-[10px] text-slate-400 font-normal truncate max-w-[160px]">${it.name}</div></div></div></th>`).join('')}
+          ${items.map(it => `<th class="px-3 py-3"><div class="flex items-center justify-between gap-2"><div><button data-x="${esc(it.ticker)}" onclick="openCek(this.dataset.x)" class="mono text-sm font-bold text-sky-300 hover:underline cursor-pointer">${esc(it.ticker)}</button><div class="text-[10px] text-slate-400 font-normal truncate max-w-[160px]">${esc(it.name)}</div></div></div></th>`).join('')}
         </tr>
       </thead>
       <tbody class="divide-y divide-slate-800/60">

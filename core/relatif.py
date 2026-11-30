@@ -116,7 +116,10 @@ def _stats_for(feats: list[dict]) -> dict[str, tuple[float, float]]:
     """Rata-rata & simpangan baku per faktor (samakan std pandas, ddof=1)."""
     stats = {}
     for name in WEIGHTS:
-        vals = [f[name] for f in feats if not pd.isna(f.get(name, float("nan")))]
+        vals = [
+            float(v) for f in feats
+            if (v := f.get(name)) is not None and not pd.isna(v) and math.isfinite(float(v))
+        ]
         if len(vals) >= MIN_UNIVERSE:
             mu = sum(vals) / len(vals)
             # Samakan dengan std() pandas (ddof=1) di research/evaluate.py
@@ -334,8 +337,9 @@ def check_quintile_monotonicity(quintiles: dict[int, dict] | None = None) -> dic
     qs = quintiles if quintiles is not None else load_oos_quintiles()
     def _qval(v: dict) -> float | None:
         for key in ("excess_ret_pct", "excess_pct", "ret_pct", "mean_pct"):
-            if v.get(key) is not None:
-                return float(v[key])
+            val = _finite_float(v.get(key))
+            if val is not None:
+                return val
         return None
 
     ordered = sorted(

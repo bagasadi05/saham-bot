@@ -348,11 +348,14 @@ def portfolio_risk(positions: list[dict], quotes: dict[str, dict],
     for p in positions:
         t = (p.get("ticker") or "").upper()
         q = quotes.get(t) or {}
-        close = q.get("close")
-        lots = int(p.get("lots") or 0)
-        if not close or lots <= 0:
+        try:
+            close = float(q.get("close"))
+        except (TypeError, ValueError):
             continue
-        value = float(close) * lots * 100
+        lots = int(p.get("lots") or 0)
+        if not math.isfinite(close) or close <= 0 or lots <= 0:
+            continue
+        value = close * lots * 100
         rets = q.get("rets")
         priced.append({
             "ticker": t, "value": value, "lots": lots,
@@ -414,7 +417,7 @@ def portfolio_risk(positions: list[dict], quotes: dict[str, dict],
             w = (raw_w / w_sum) if w_sum > 0 else raw_w
             port = (frame * w).sum(axis=1)
             vol_daily = float(port.std(ddof=1))
-            vol_ann = round(vol_daily * math.sqrt(252) * 100, 1)
+            vol_ann = round(vol_daily * math.sqrt(252) * 100, 1) if math.isfinite(vol_daily) else None
             equity = (1 + port).cumprod()
             mdd = round(float((equity / equity.cummax() - 1).min()) * 100, 1)
 

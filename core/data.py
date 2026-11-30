@@ -4,8 +4,10 @@ Lapisan ketahanan:
   1. cache memori ber-TTL (default 5 menit) — /skor, /saran, dan /analisis
      sering memakai emiten yang sama, tak perlu menembak Yahoo berulang
   2. retry singkat (5, 10 detik) saat Yahoo error/429
-  3. hook fallback opsional P25 berbasis env var (EODHD / Alpha Vantage)
-     khusus emiten `.JK` jika Yahoo gagal; nonaktif secara default
+  3. EODHD sebagai penyedia harga utama untuk emiten `.JK` (interval 1d)
+     saat `EODHD_API_KEY` diset di env, dengan fallback otomatis ke Yahoo
+     Finance & Alpha Vantage (dan menghormati cooldown 402/429); tetap
+     memakai Yahoo sebagai default bila `EODHD_API_KEY` tidak diset
   4. fallback cache disk (temp/cache/) dipisah per `interval` dan `period`
   5. penanda df.attrs supaya laporan bot jujur soal sumber & kesegaran data
 """
@@ -60,6 +62,21 @@ def is_yahoo_cooled_down() -> bool:
     return _is_fallback_cooled_down("yfinance")
 
 
+def is_eodhd_cooled_down() -> bool:
+    """True bila circuit-breaker EODHD 402/429 sedang aktif."""
+    return _is_fallback_cooled_down("eodhd")
+
+
+def is_eodhd_primary_enabled(symbol: str = "BBCA.JK", interval: str = "1d") -> bool:
+    """True bila EODHD aktif sebagai penyedia utama untuk simbol `.JK` harian."""
+    return (
+        interval == "1d"
+        and str(symbol).upper().endswith(".JK")
+        and bool(os.getenv("EODHD_API_KEY", "").strip())
+        and not is_eodhd_cooled_down()
+    )
+
+
 def is_rate_limit_error(exc: BaseException | str | None) -> bool:
     """Deteksi galat rate-limit / 429 / Invalid Crumb dari Yahoo Finance."""
     if exc is None:
@@ -88,6 +105,8 @@ def cache_stats() -> dict:
         "entries": entries,
         "ttl_seconds": _TTL_SECONDS,
         "yahoo_cooled_down": is_yahoo_cooled_down(),
+        "eodhd_cooled_down": is_eodhd_cooled_down(),
+        "eodhd_configured": bool(os.getenv("EODHD_API_KEY", "").strip()),
     }
 
 
@@ -417,7 +436,7 @@ def _validate(df: pd.DataFrame, symbol: str) -> pd.DataFrame:
     if df.empty:
         return df
     df = df[~df.index.duplicated(keep="last")].sort_index()
-    bad = (df["high"] < df["low"]) | (df["close"] <= 0) | (df["volume"] < 0)
+    bad = df["close"].isna() | (df["high"] < df["low"]) | (df["close"] <= 0) | (df["volume"] < 0)
     n_bad = int(bad.sum())
     if n_bad:
         log.warning("%s: %d bar tidak valid dibuang (high<low / harga<=0)", symbol, n_bad)
@@ -468,7 +487,9 @@ def _clip_to_period(df: pd.DataFrame, period: str) -> pd.DataFrame:
     return sub if not sub.empty else df
 
 
-def _fetch_eodhd(symbol: str, period: str, api_key: str) -> pd.DataFrame | None:
+def _fetch_eodhd(
+    symbol: str, period: str, api_key: str, *, provenance: str = "live"
+) -> pd.DataFrame | None:
     days = _period_days(period) or 365
     start = (marketcal.now_wib().date() - timedelta(days=days + 14)).isoformat()
     qs = urllib.parse.urlencode({
@@ -516,8 +537,98 @@ def _fetch_eodhd(symbol: str, period: str, api_key: str) -> pd.DataFrame | None:
         return None
     return _finalize_live_df(
         df, symbol, period, "1d",
-        provider="eodhd", provenance="fallback", adjusted=has_adj, repaired_count=0,
+        provider="eodhd", provenance=provenance, adjusted=has_adj, repaired_count=0,
     )
+
+
+def _fetch_primary_eodhd(symbol: str, period: str, interval: str) -> pd.DataFrame | None:
+    """Coba EODHD sebagai penyedia harga utama saat `EODHD_API_KEY` diset."""
+    if interval != "1d" or not symbol.endswith(".JK"):
+        return None
+    api_key = os.getenv("EODHD_API_KEY", "").strip()
+    if not api_key or is_eodhd_cooled_down():
+        return None
+    return _run_fallback_provider(
+        "eodhd",
+        lambda sym, per, key: _fetch_eodhd(sym, per, key, provenance="live"),
+        symbol,
+        period,
+        api_key,
+        _EODHD_COOLDOWN_SEC,
+    )
+
+
+def fetch_eodhd_fundamentals(ticker: str, api_key: str | None = None) -> dict | None:
+    """Ambil ringkasan fundamental opsional dari EODHD untuk cross-check / fallback.
+
+    Memakai kunci cooldown terpisah (`eodhd_fundamentals`) agar HTTP 402/403
+    pada endpoint fundamental tidak mematikan pengambilan harga EOD utama.
+    """
+    key = (api_key if api_key is not None else os.getenv("EODHD_API_KEY", "")).strip()
+    if not key or _is_fallback_cooled_down("eodhd_fundamentals"):
+        return None
+    symbol = normalize_ticker(ticker)
+    if not symbol.endswith(".JK"):
+        return None
+    qs = urllib.parse.urlencode({"api_token": key, "fmt": "json"})
+    url = f"https://eodhd.com/api/fundamentals/{urllib.parse.quote(symbol)}?{qs}"
+    try:
+        payload = _http_get_json(url)
+    except urllib.error.HTTPError as exc:
+        if exc.code in (402, 403, 429) and _EODHD_COOLDOWN_SEC > 0:
+            _mark_fallback_cooldown("eodhd_fundamentals", _EODHD_COOLDOWN_SEC)
+            log.warning(
+                "%s: EODHD fundamentals dibatasi (HTTP %s) — jeda %ds",
+                symbol, exc.code, _EODHD_COOLDOWN_SEC,
+            )
+        else:
+            log.warning("%s: EODHD fundamentals gagal (%s)", symbol, exc)
+        return None
+    except Exception as exc:
+        log.warning("%s: EODHD fundamentals gagal (%s)", symbol, exc)
+        return None
+
+    if not isinstance(payload, dict) or not payload:
+        return None
+    general = payload.get("General") if isinstance(payload.get("General"), dict) else {}
+    highlights = payload.get("Highlights") if isinstance(payload.get("Highlights"), dict) else {}
+    valuation = payload.get("Valuation") if isinstance(payload.get("Valuation"), dict) else {}
+
+    def _num(val):
+        if val is None or val == "":
+            return None
+        try:
+            f = float(val)
+            return f if pd.notna(f) and f not in (float("inf"), float("-inf")) else None
+        except (TypeError, ValueError):
+            return None
+
+    raw_roe = _num(highlights.get("ReturnOnEquityTTM"))
+    roe_pct = raw_roe * 100.0 if (raw_roe is not None and abs(raw_roe) < 3.0) else raw_roe
+    per = _num(highlights.get("PERatio")) or _num(valuation.get("TrailingPE"))
+    pbv = _num(valuation.get("PriceBookMRQ"))
+    div_yield = _num(highlights.get("DividendYield"))
+    margin = _num(highlights.get("ProfitMargin"))
+    ev_ebitda = _num(valuation.get("EnterpriseValueEbitda"))
+    out = {
+        "symbol": symbol.replace(".JK", "").upper(),
+        "name": general.get("Name") or symbol.replace(".JK", ""),
+        "sector": general.get("Sector"),
+        "currency": str(general.get("CurrencyCode") or "").strip().upper() or "IDR",
+        "market_cap": _num(highlights.get("MarketCapitalization")),
+        "per": per,
+        "pbv": pbv,
+        "eps": _num(highlights.get("EarningsShare")),
+        "roe": roe_pct,
+        "roe_unit": "pct",
+        "margin": margin,
+        "div_yield": div_yield,
+        "ev_ebitda": ev_ebitda,
+        "source": "eodhd",
+    }
+    if all(out[k] is None for k in ("per", "pbv", "roe", "div_yield")):
+        return None
+    return out
 
 
 def _fetch_alphavantage(symbol: str, period: str, api_key: str) -> pd.DataFrame | None:
@@ -615,14 +726,26 @@ def _run_fallback_provider(
     return None
 
 
-def _fetch_fallback_provider(symbol: str, period: str, interval: str) -> pd.DataFrame | None:
-    """Hook fallback OHLCV opsional (P25) khusus emiten `.JK`, strictly opt-in via env."""
+def _fetch_fallback_provider(
+    symbol: str, period: str, interval: str, *, skip_eodhd: bool = False
+) -> pd.DataFrame | None:
+    """Hook fallback OHLCV opsional khusus emiten `.JK`, strictly opt-in via env."""
     if interval != "1d" or not symbol.endswith(".JK"):
         return None
-    for provider, fn, env_name, cooldown_sec in (
-        ("eodhd", _fetch_eodhd, "EODHD_API_KEY", _EODHD_COOLDOWN_SEC),
-        ("alphavantage", _fetch_alphavantage, "ALPHAVANTAGE_API_KEY", _AV_COOLDOWN_SEC),
-    ):
+    providers = []
+    if not skip_eodhd:
+        providers.append(
+            (
+                "eodhd",
+                lambda s, p, k: _fetch_eodhd(s, p, k, provenance="fallback"),
+                "EODHD_API_KEY",
+                _EODHD_COOLDOWN_SEC,
+            )
+        )
+    providers.append(
+        ("alphavantage", _fetch_alphavantage, "ALPHAVANTAGE_API_KEY", _AV_COOLDOWN_SEC)
+    )
+    for provider, fn, env_name, cooldown_sec in providers:
         api_key = os.getenv(env_name, "").strip()
         df = _run_fallback_provider(provider, fn, symbol, period, api_key, cooldown_sec)
         if df is not None:
@@ -638,6 +761,15 @@ def _fetch_bars(ticker: str, period: str = DEFAULT_PERIOD,
     cached_mem = _mem_get(key)
     if cached_mem is not None:
         return cached_mem
+
+    eodhd_tried = False
+    if interval == "1d" and symbol.endswith(".JK") and os.getenv("EODHD_API_KEY", "").strip():
+        eodhd_tried = True
+        primary_eod = _fetch_primary_eodhd(symbol, period, interval)
+        if primary_eod is not None:
+            _save_cache(symbol, primary_eod, interval, period=period)
+            _mem_put(key, primary_eod)
+            return primary_eod
 
     df = None
     last_exc = None
@@ -661,7 +793,7 @@ def _fetch_bars(ticker: str, period: str = DEFAULT_PERIOD,
                 time.sleep(5 * (2 ** attempt))  # 5, 10 detik — tanpa tidur sia-sia di akhir
 
     if df is None or df.empty:
-        fb = _fetch_fallback_provider(symbol, period, interval)
+        fb = _fetch_fallback_provider(symbol, period, interval, skip_eodhd=eodhd_tried)
         if fb is not None:
             _save_cache(symbol, fb, interval, period=period)
             _mem_put(key, fb)
@@ -679,7 +811,7 @@ def _fetch_bars(ticker: str, period: str = DEFAULT_PERIOD,
     df, repaired_count = _drop_repaired_column(df)
     needed = {"open", "high", "low", "close", "volume"}
     if not needed.issubset(df.columns):
-        fb = _fetch_fallback_provider(symbol, period, interval)
+        fb = _fetch_fallback_provider(symbol, period, interval, skip_eodhd=eodhd_tried)
         if fb is not None:
             _save_cache(symbol, fb, interval, period=period)
             _mem_put(key, fb)
@@ -692,7 +824,7 @@ def _fetch_bars(ticker: str, period: str = DEFAULT_PERIOD,
         return None
     df = _finalize_live_df(
         df, symbol, period, interval,
-        provider="yfinance", provenance="live",
+        provider="yfinance", provenance="fallback" if eodhd_tried else "live",
         adjusted=_ADJUSTED, repaired_count=repaired_count,
     )
     _save_cache(symbol, df, interval, period=period)

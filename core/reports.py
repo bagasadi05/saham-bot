@@ -10,6 +10,7 @@ from __future__ import annotations
 from core import syariah
 
 import html
+import math
 
 from core import analysis, data_quality, learn, powerscore, textutil
 
@@ -55,18 +56,30 @@ def fmt_amount(v: float, currency: str | None = "IDR") -> str:
     cur = _norm_cur(currency)
     if cur == "IDR":
         return textutil.rupiah(v)
+    try:
+        fv = float(v)
+    except (TypeError, ValueError):
+        return "—"
+    if not math.isfinite(fv):
+        return "—"
     if cur == "TIDAK TERSEDIA":
-        num = f"{v:,.0f}" if abs(v) >= 100 else f"{v:,.2f}"
+        num = f"{fv:,.0f}" if abs(fv) >= 100 else f"{fv:,.2f}"
         return f"{num} (mata uang tidak tersedia)"
-    num = f"{v:,.0f}" if abs(v) >= 1000 else f"{v:,.2f}"
+    num = f"{fv:,.0f}" if abs(fv) >= 1000 else f"{fv:,.2f}"
     return f"{cur} {num}"
 
 
 def fmt_compact_amount(v: float, currency: str | None = "IDR") -> str:
     """Format ringkas nominal laporan (triliun/miliar/juta) sesuai mata uang asli."""
+    try:
+        fv = float(v)
+    except (TypeError, ValueError):
+        return "—"
+    if not math.isfinite(fv):
+        return "—"
     cur = _norm_cur(currency)
-    sign = "-" if v < 0 else ""
-    av = abs(v)
+    sign = "-" if fv < 0 else ""
+    av = abs(fv)
     if cur == "IDR":
         if av >= 1e12:
             return f"{sign}Rp{av / 1e12:.2f}T"
@@ -90,6 +103,8 @@ def _rp(v) -> str:
     try:
         x = float(v)
     except (TypeError, ValueError):
+        return "—"
+    if not math.isfinite(x):
         return "—"
     return f"{x:,.0f}" if abs(x) >= 1 else f"{x:,.2f}"
 
@@ -359,6 +374,10 @@ def build_report(res: dict, fund: dict | None, news_sent: dict | None,
         if conf_txt
         else ""
     )
+    ret1d_v = snap.get("ret1d")
+    ret20d_v = snap.get("ret20d")
+    ret1d_txt = f"{ret1d_v:+.2f}%" if ret1d_v is not None else "—"
+    ret20d_txt = f"{ret20d_v:+.2f}%" if ret20d_v is not None else "—"
 
     return (
         f"{res.get('stale_note', '')}"
@@ -369,7 +388,7 @@ def build_report(res: dict, fund: dict | None, news_sent: dict | None,
         f"📊 <b>{esc(res['ticker'])}</b>"
         f"{('  ·  ' + syariah.syariah_badge(res['ticker'])) if syariah.is_syariah(res['ticker']) else ''}"
         f"  ·  <code>{fmt_rp(snap['close'])}</code>\n"
-        f"<code>1d {snap['ret1d']:+.2f}%  ·  20d {snap['ret20d']:+.2f}%</code>"
+        f"<code>1d {ret1d_txt}  ·  20d {ret20d_txt}</code>"
         f"{data_age_line(res)}\n"
         f"━━━━━━━━━━━━━━━━━━━━\n"
         f"{power}{filing_line}\n\n"

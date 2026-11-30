@@ -135,7 +135,7 @@ def build_prebuy_checklist(
         c3_det = plan.get("skip_reason") or "Melebihi batas risiko/modal saat ini (0 lot)."
     else:
         c3_st = "ok"
-        c3_det = f"Ukuran posisi aman: {plan.get('lots', 0)} lot ({plan.get('pct_modal', 0):.1f}% modal)."
+        c3_det = f"Ukuran posisi aman: {plan.get('lots') or 0} lot ({(plan.get('pct_modal') or 0):.1f}% modal)."
 
     # 4. Konfluensi Tren & Bandar (diperbarui live oleh Stockbit MCP di UI)
     c4_st = "pending"
@@ -303,7 +303,7 @@ def build_simple_summary(
         r_text = "Jarak Stop-Loss > 7% (rawan terkunci ARB 1 hari)."
     else:
         r_status, r_tone = "Risiko Terukur", "emerald"
-        r_text = f"Jarak SL {plan.get('sl_dist_pct', 0):.1f}% dengan R:R 1:{plan.get('rr', 0):.1f}."
+        r_text = f"Jarak SL {(plan.get('sl_dist_pct') or 0):.1f}% dengan R:R 1:{(plan.get('rr') or 0):.1f}."
 
     # Pilar 4: Kesimpulan Bahasa Manusia
     entry_s = _fmt_rp(plan.get("entry_pullback") or plan.get("entry"))

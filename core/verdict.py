@@ -534,7 +534,7 @@ def build_verdict(
     return (
         f"{res.get('stale_note', '')}{prov_line}{qual_note}{title}\n"
         f"Harga: <b>{fmt_rp(close)}</b> "
-        f"({snap['ret1d']:+.2f}% 1d, {snap['ret20d']:+.2f}% 20d) | "
+        f"({(snap.get('ret1d') or 0.0):+.2f}% 1d, {(snap.get('ret20d') or 0.0):+.2f}% 20d) | "
         f"PowerScore <b>{pw['pct']:+d}% {pw['emoji']} {esc(str(pw_label))}</b>\n\n"
         f"{headline}{other}\n\n"
         f"<b>Kenapa:</b>\n{reasons_txt}\n\n"

@@ -3,7 +3,8 @@
 Angka bias dihitung dengan menyaring dataset riset sesuai keanggotaan LQ45
 pada masing-masing tanggal (`start <= date <= end`), lalu menjalankan evaluasi
 walk-forward pada kedua dataset (statis vs point-in-time). Emiten yang sudah
-delisting dan tidak tersedia di Yahoo dicatat secara eksplisit dalam laporan.
+delisting atau keluar dari indeks dan tidak tersedia datanya dicatat secara
+eksplisit di `missing_delisted` tanpa pernah mengarang data.
 
 Format `--membership` (JSON):
     [{"ticker": "BBCA", "start": "2020-01-01", "end": "2024-12-31"}, ...]
@@ -20,11 +21,17 @@ import json
 import os
 import sys
 
+import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 REQUIRED = ("ticker", "start")
+DEFAULT_REPORT_PATH = os.path.join("temp", "research", "pit_bias_report.json")
+
+
+def _norm_ticker(ticker: str) -> str:
+    return str(ticker).upper().strip().replace(".JK", "")
 
 
 def load_membership(path: str) -> list[dict]:
@@ -45,10 +52,19 @@ def load_membership(path: str) -> list[dict]:
         missing = [k for k in REQUIRED if not row.get(k)]
         if missing:
             raise ValueError(f"baris {i}: field wajib hilang: {', '.join(missing)}")
-        end = row.get("end")
-        clean.append({"ticker": str(row["ticker"]).upper().replace(".JK", ""),
-                      "start": str(row["start"])[:10],
-                      "end": str(end)[:10] if end else None})
+        start = str(row["start"])[:10]
+        end_raw = row.get("end")
+        end = str(end_raw)[:10] if end_raw else None
+        if end is not None and start > end:
+            raise ValueError(f"baris {i}: tanggal start ({start}) > end ({end})")
+        entry: dict = {
+            "ticker": _norm_ticker(row["ticker"]),
+            "start": start,
+            "end": end,
+        }
+        if "delisted" in row:
+            entry["delisted"] = bool(row["delisted"])
+        clean.append(entry)
     return clean
 
 
@@ -57,12 +73,13 @@ def filter_by_membership(df: pd.DataFrame, membership: list[dict]) -> pd.DataFra
     if df is None or df.empty or not membership:
         return df.iloc[0:0].copy() if df is not None else pd.DataFrame()
     dates = pd.to_datetime(df["date"]).dt.strftime("%Y-%m-%d")
-    tickers = df["ticker"].astype(str).str.upper().str.replace(".JK", "", regex=False)
+    tickers = df["ticker"].astype(str).str.upper().str.strip().str.replace(".JK", "", regex=False)
 
     intervals_by_ticker: dict[str, list[tuple[str, str | None]]] = {}
     for row in membership:
-        t = str(row["ticker"]).upper().replace(".JK", "")
-        intervals_by_ticker.setdefault(t, []).append((row["start"], row.get("end")))
+        t = _norm_ticker(row["ticker"])
+        intervals_by_ticker.setdefault(t, []).append((str(row["start"])[:10],
+                                                      str(row["end"])[:10] if row.get("end") else None))
 
     mask = pd.Series(False, index=df.index)
     for t, spans in intervals_by_ticker.items():
@@ -79,6 +96,109 @@ def filter_by_membership(df: pd.DataFrame, membership: list[dict]) -> pd.DataFra
     return df.loc[mask].copy().reset_index(drop=True)
 
 
+def account_delisted_tickers(
+    df_all: pd.DataFrame,
+    membership: list[dict],
+    *,
+    df_static: pd.DataFrame | None = None,
+) -> dict:
+    """Catat secara transparan emiten aktif, keluar/delisted, dan yang datanya tidak tersedia.
+
+    Data yang hilang tidak pernah diisi atau dipalsukan — seluruh ticker yang
+    tercatat di `membership` namun tidak ada di `df_all` dilaporkan dalam
+    `missing_delisted`.
+    """
+    all_members: set[str] = set()
+    active_set: set[str] = set()
+    explicit_delisted: set[str] = set()
+    for row in membership:
+        t = _norm_ticker(row["ticker"])
+        all_members.add(t)
+        if row.get("end") is None:
+            active_set.add(t)
+        if row.get("delisted"):
+            explicit_delisted.add(t)
+
+    removed_set = all_members - active_set
+    if df_all is not None and not df_all.empty and "ticker" in df_all.columns:
+        present_raw = {_norm_ticker(t) for t in df_all["ticker"].dropna().unique()}
+    else:
+        present_raw = set()
+
+    present_members = sorted(all_members & present_raw)
+    present_removed = sorted(removed_set & present_raw)
+    missing_delisted = sorted(all_members - present_raw)
+    missing_removed = sorted(removed_set - present_raw)
+    missing_active = sorted(active_set - present_raw)
+    coverage_pct = (
+        round(len(present_members) / len(all_members) * 100.0, 2)
+        if all_members
+        else 0.0
+    )
+
+    future_member_leaked_rows = 0
+    if df_static is not None and not df_static.empty:
+        pit_static = filter_by_membership(df_static, membership)
+        future_member_leaked_rows = int(len(df_static) - len(pit_static))
+
+    return {
+        "membership_total_tickers": len(all_members),
+        "active_tickers_count": len(active_set),
+        "removed_tickers_count": len(removed_set),
+        "present_tickers_count": len(present_members),
+        "present_removed_tickers": present_removed,
+        "explicit_delisted_tickers": sorted(explicit_delisted),
+        "missing_delisted": missing_delisted,
+        "missing_delisted_count": len(missing_delisted),
+        "missing_removed_tickers": missing_removed,
+        "missing_active_tickers": missing_active,
+        "coverage_pct": coverage_pct,
+        "future_member_leaked_rows": future_member_leaked_rows,
+    }
+
+
+def _extract_quintile_metrics(oos_q: list[dict], sub: pd.DataFrame) -> tuple[float | None, float | None]:
+    """Ambil top-quintile excess return (%) dan spread Q5-Q1 (%) dari OOS quintiles atau fallback score."""
+    from research import evaluate
+
+    rows = oos_q
+    if (not rows or len(rows) < 2) and sub is not None and not sub.empty and "score" in sub.columns:
+        score_df = sub[["date", "score", "fwd"]].dropna().rename(columns={"score": "pred"})
+        rows = evaluate.summarize_quintile_bands(score_df)
+
+    if rows and len(rows) >= 2:
+        q1_row = rows[0]
+        q5_row = rows[-1]
+        q1 = next((q1_row[k] for k in ("excess_pct", "excess_ret_pct", "mean_pct") if q1_row.get(k) is not None), None)
+        q5 = next((q5_row[k] for k in ("excess_pct", "excess_ret_pct", "mean_pct") if q5_row.get(k) is not None), None)
+        top_exc = round(float(q5), 4) if q5 is not None else None
+        spread = round(float(q5) - float(q1), 4) if (q1 is not None and q5 is not None) else None
+        return top_exc, spread
+
+    # Fallback untuk universe sangat kecil (<5 emiten/tanggal): bandingkan paruh atas vs bawah
+    if sub is not None and not sub.empty and {"date", "score", "fwd"}.issubset(sub.columns):
+        d = sub[["date", "score", "fwd"]].dropna().copy()
+        if not d.empty:
+            d["excess"] = d["fwd"] - d.groupby("date")["fwd"].transform("mean")
+            d["rank_pct"] = d.groupby("date")["score"].rank(pct=True)
+            top = d[d["rank_pct"] > 0.5]["excess"]
+            bot = d[d["rank_pct"] <= 0.5]["excess"]
+            if len(top) > 0 and len(bot) > 0:
+                top_exc = round(float(top.mean()) * 100.0, 4)
+                spread = round((float(top.mean()) - float(bot.mean())) * 100.0, 4)
+                return top_exc, spread
+
+    return None, None
+
+
+def _diff(a: float | None, b: float | None) -> float | None:
+    if a is None or b is None:
+        return None
+    if not (np.isfinite(a) and np.isfinite(b)):
+        return None
+    return round(float(a) - float(b), 4)
+
+
 def compare_static_vs_pit(
     df_static: pd.DataFrame,
     df_all: pd.DataFrame,
@@ -86,58 +206,99 @@ def compare_static_vs_pit(
     *,
     horizon: int = 20,
     years: list[int] | None = None,
-    embargo: int = 0,
+    embargo: int | None = None,
+    min_tickers_per_date: int | None = None,
 ) -> dict:
-    """Bandingkan metrik OOS universe statis vs point-in-time."""
+    """Bandingkan metrik OOS universe statis vs point-in-time beserta akuntansi delisting."""
     from research import evaluate
 
-    years = years or [2022, 2023, 2024, 2025, 2026]
+    embargo_days = int(horizon) if embargo is None else int(embargo)
+    if embargo_days < 0:
+        raise ValueError("embargo tidak boleh negatif")
+
+    years = list(years) if years is not None else [2022, 2023, 2024, 2025, 2026]
+    min_n = evaluate.MIN_TICKERS_PER_DATE if min_tickers_per_date is None else max(2, int(min_tickers_per_date))
+
     df_pit = filter_by_membership(df_all, membership)
+    acct = account_delisted_tickers(df_all, membership, df_static=df_static)
     feats = [c for c in df_static.columns if c.startswith("f_")]
 
     def _eval_slice(sub: pd.DataFrame) -> dict:
         if sub is None or sub.empty:
-            return {"n_rows": 0, "n_tickers": 0, "ic_mean": None, "wf_mean_ic": None, "q5_q1_spread": None}
-        ic_s = evaluate.ic_summary(evaluate.xs_ic(sub, "score"), horizon)
-        wf, oos_q, _ = evaluate.walk_forward(sub, feats, horizon, years, embargo)
-        wf_sum = evaluate._wf_summary(wf)
-        spread = None
-        if oos_q and len(oos_q) >= 2:
-            q1_row = oos_q[0]
-            q5_row = oos_q[-1]
-            q1 = next((q1_row[k] for k in ("excess_pct", "excess_ret_pct", "mean_pct") if q1_row.get(k) is not None), None)
-            q5 = next((q5_row[k] for k in ("excess_pct", "excess_ret_pct", "mean_pct") if q5_row.get(k) is not None), None)
-            if q1 is not None and q5 is not None:
-                spread = round(float(q5) - float(q1), 4)
+            return {
+                "n_rows": 0,
+                "n_tickers": 0,
+                "ic_mean": None,
+                "ic_t_hac": None,
+                "ic_n_dates": 0,
+                "wf_mean_ic": None,
+                "oos_ic": None,
+                "mean_fwd_return_pct": None,
+                "top_quintile_excess_pct": None,
+                "q5_q1_spread": None,
+            }
+        ic_series = evaluate.xs_ic(sub, "score", min_n=min_n) if "score" in sub.columns else pd.Series(dtype=float)
+        ic_s = evaluate.ic_summary(ic_series, horizon)
+
+        wf_sum: dict = {}
+        oos_q: list[dict] = []
+        if feats:
+            wf, oos_q, _ = evaluate.walk_forward(sub, feats, horizon, years, embargo_days)
+            wf_sum = evaluate._wf_summary(wf)
+
+        wf_mean_ic = wf_sum.get("ic_model_mean")
+        oos_ic = wf_mean_ic if wf_mean_ic is not None else ic_s.get("mean_ic")
+        top_exc, spread = _extract_quintile_metrics(oos_q, sub)
+        fwd_clean = sub["fwd"].dropna() if "fwd" in sub.columns else pd.Series(dtype=float)
+        mean_fwd_pct = round(float(fwd_clean.mean()) * 100.0, 4) if len(fwd_clean) else None
+
         return {
             "n_rows": int(len(sub)),
             "n_tickers": int(sub["ticker"].nunique()),
             "ic_mean": ic_s.get("mean_ic"),
             "ic_t_hac": ic_s.get("t_hac"),
-            "wf_mean_ic": wf_sum.get("ic_model_mean"),
+            "ic_n_dates": int(ic_s.get("n_dates") or 0),
+            "wf_mean_ic": wf_mean_ic,
+            "oos_ic": oos_ic,
+            "mean_fwd_return_pct": mean_fwd_pct,
+            "top_quintile_excess_pct": top_exc,
             "q5_q1_spread": spread,
         }
 
     st_res = _eval_slice(df_static)
     pit_res = _eval_slice(df_pit)
-    bias_wf = (
-        round(float(st_res["wf_mean_ic"]) - float(pit_res["wf_mean_ic"]), 4)
-        if st_res["wf_mean_ic"] is not None and pit_res["wf_mean_ic"] is not None
-        else None
-    )
-    bias_spread = (
-        round(float(st_res["q5_q1_spread"]) - float(pit_res["q5_q1_spread"]), 4)
-        if st_res["q5_q1_spread"] is not None and pit_res["q5_q1_spread"] is not None
-        else None
-    )
+
     return {
+        "meta": {
+            "horizon": int(horizon),
+            "embargo": embargo_days,
+            "years": years,
+        },
         "static": st_res,
         "point_in_time": pit_res,
         "bias": {
-            "wf_ic_diff_static_minus_pit": bias_wf,
-            "q5_q1_spread_diff_pct": bias_spread,
+            "oos_ic_delta": _diff(st_res["oos_ic"], pit_res["oos_ic"]),
+            "ic_mean_delta": _diff(st_res["ic_mean"], pit_res["ic_mean"]),
+            "wf_ic_diff_static_minus_pit": _diff(st_res["wf_mean_ic"], pit_res["wf_mean_ic"]),
+            "excess_return_delta_pct": _diff(st_res["top_quintile_excess_pct"], pit_res["top_quintile_excess_pct"]),
+            "q5_q1_spread_diff_pct": _diff(st_res["q5_q1_spread"], pit_res["q5_q1_spread"]),
+            "mean_return_delta_pct": _diff(st_res["mean_fwd_return_pct"], pit_res["mean_fwd_return_pct"]),
         },
+        "missing_delisted": acct["missing_delisted"],
+        "missing_or_delisted_tickers": acct["missing_delisted"],
+        "delisted_accounting": acct,
+        "membership_total_tickers": acct["membership_total_tickers"],
     }
+
+
+def save_bias_report(report: dict, out_path: str = DEFAULT_REPORT_PATH) -> str:
+    """Simpan laporan survivorship bias PIT terstruktur ke file JSON."""
+    parent = os.path.dirname(os.path.abspath(out_path))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    with open(out_path, "w", encoding="utf-8") as f:
+        json.dump(report, f, ensure_ascii=False, indent=2)
+    return out_path
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -149,7 +310,9 @@ def main(argv: list[str] | None = None) -> int:
                     help="jalankan perbandingan statis vs point-in-time pada data historis")
     ap.add_argument("--period", default="10y")
     ap.add_argument("--horizon", type=int, default=20)
-    ap.add_argument("--out", default=os.path.join("temp", "research", "bias_report.json"))
+    ap.add_argument("--embargo", type=int, default=None,
+                    help="jeda embargo (hari); default = horizon")
+    ap.add_argument("--out", default=DEFAULT_REPORT_PATH)
     args = ap.parse_args(argv)
 
     if not args.membership:
@@ -189,18 +352,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Membangun dataset historis ({len(tickers)} emiten)...")
         df_all = evaluate.build_dataset(tickers, args.period, args.horizon)
         df_all.to_pickle(all_cache)
-    present = set(df_all["ticker"].unique()) if not df_all.empty else set()
-    missing_tickers = sorted(set(tickers) - present)
 
     report = compare_static_vs_pit(
-        df_static, df_all, rows, horizon=args.horizon,
+        df_static,
+        df_all,
+        rows,
+        horizon=args.horizon,
+        embargo=args.embargo,
     )
-    report["missing_or_delisted_tickers"] = missing_tickers
-    report["membership_total_tickers"] = len(tickers)
-
-    os.makedirs(os.path.dirname(args.out), exist_ok=True)
-    with open(args.out, "w", encoding="utf-8") as f:
-        json.dump(report, f, ensure_ascii=False, indent=2)
+    save_bias_report(report, args.out)
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0
 

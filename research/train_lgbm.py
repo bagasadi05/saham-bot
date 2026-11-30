@@ -159,9 +159,12 @@ def walk_forward_compare(
         tr_z = ev.zscore_by_date(tr, base_feats)
         te_z = ev.zscore_by_date(te, base_feats)
         y_tr_rank = ev.rank_target(tr).to_numpy(dtype=float)
-        lam = ev.choose_lam_cv(tr, base_feats, horizon, embargo_days=embargo_days)
-        w_ridge = ev.ridge_fit(tr_z[base_feats].fillna(0.0).to_numpy(dtype=float), y_tr_rank, lam)
-        pred_ridge = te_z[base_feats].fillna(0.0).to_numpy(dtype=float) @ w_ridge
+        cv = ev.choose_lam_cv(tr, base_feats, horizon, embargo_days=embargo_days)
+        lam = float(cv["lam_rel"])
+        X_tr_r = np.column_stack([np.ones(len(tr_z)), tr_z[base_feats].fillna(0.0).to_numpy(dtype=float)])
+        X_te_r = np.column_stack([np.ones(len(te_z)), te_z[base_feats].fillna(0.0).to_numpy(dtype=float)])
+        w_ridge = ev.ridge_fit(X_tr_r, y_tr_rank, lam)
+        pred_ridge = X_te_r @ w_ridge
 
         # 2. LightGBM regularisasi ketat (pohon dangkal anti-overfit)
         tr_all_z = ev.zscore_by_date(tr, all_feats)
@@ -227,7 +230,7 @@ def walk_forward_compare(
                 {x["quintile"]: {"excess_pct": x["excess_pct"]} for x in q_tbl}
             )
             out[name] = {
-                "ic_mean": summ.get("mean"),
+                "ic_mean": summ.get("mean_ic"),
                 "t_hac": summ.get("t_hac"),
                 "n_days": summ.get("n_days"),
                 "q5_minus_q1_pct": spread,

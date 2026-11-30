@@ -12,7 +12,6 @@ Catatan kejujuran:
 from __future__ import annotations
 
 import csv
-import datetime as dt
 import math
 import threading
 import time
@@ -732,8 +731,10 @@ def inspect_ticker_detail(
     sr = analysis.support_resistance(df)
     snap = analysis.last_snapshot(ind)
 
-    w_close = ind["close"].resample("W-FRI").last().dropna()
-    weekly = analysis.weekly_trend(w_close.to_frame(name="close"), sc["pct"]) if len(w_close) >= 20 else None
+    weekly = None
+    if isinstance(ind.index, pd.DatetimeIndex):
+        w_close = ind["close"].resample("W-FRI").last().dropna()
+        weekly = analysis.weekly_trend(w_close.to_frame(name="close"), sc["pct"]) if len(w_close) >= 20 else None
 
     qual = df.attrs.get("quality")
     q_note = data_quality.plain_note(data_quality.summary_line(qual)) if qual else ""
@@ -1367,4 +1368,4 @@ def build_journal_summary(
 
 
 def start_of_day_tag() -> str:
-    return dt.date.today().isoformat()
+    return marketcal.now_wib().date().isoformat()

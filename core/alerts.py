@@ -251,7 +251,7 @@ def build_alert_message(symbol: str, triggers: list[str], snap: dict, score: dic
     disclaimer = score.get("disclaimer") or analysis.SCORE_DISCLAIMER
     lines = [
         f"🔔 <b>ALERT</b> — <b>{html.escape(str(symbol))}</b>",
-        f"Harga: Rp{snap['close']:,.0f}".replace(",", ".") + f" ({snap['ret1d']:+.2f}% HARI INI)",
+        f"Harga: Rp{float(snap['close']):,.0f}".replace(",", ".") + (f" ({float(snap['ret1d']):+.2f}% HARI INI)" if snap.get("ret1d") is not None and pd.notna(snap.get("ret1d")) else ""),
         f"Kondisi tren: {score['pct']:+.0f}% {score['emoji']} {html.escape(str(trend_lbl))}",
         f"<i>{html.escape(str(disclaimer))}</i>",
         "",

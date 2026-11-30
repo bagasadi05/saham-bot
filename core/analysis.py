@@ -72,7 +72,8 @@ def support_resistance(df: pd.DataFrame, lookback: int = 20, pivot_window: int =
     recent = df.tail(lookback)
     low = round(float(recent["low"].min()), 2)
     high = round(float(recent["high"].max()), 2)
-    close = float(df["close"].iloc[-1]) if len(df) else 0.0
+    raw_close = float(df["close"].iloc[-1]) if len(df) else 0.0
+    close = raw_close if math.isfinite(raw_close) else 0.0
 
     piv_lows, piv_highs = _fractal_pivots(df, window=pivot_window, order=2)
     below = [v for v in piv_lows if close > 0 and v <= close]
@@ -384,7 +385,7 @@ def score_from_rows(last, prev) -> dict:
     # bukan konfirmasi breakout murni (itu tugas alert breakout).
     high20 = _f(last, "high20")
     add(SCORE_WEIGHTS["breakout_20d"],
-        None if pd.isna(high20) else close >= high20 * 0.998,
+        None if (pd.isna(high20) or pd.isna(close)) else close >= high20 * 0.998,
         "Harga di dekat/atas puncak 20 hari",
         "Belum di dekat puncak 20 hari")
     # Volume: jangan klaim "tekanan jual" dari volume rendah — sebutkan faktanya.
@@ -452,7 +453,10 @@ def _f(row, col: str) -> float:
 
 def score_stock(ind: pd.DataFrame) -> dict:
     """Skor -MAX_SCORE..+MAX_SCORE beserta daftar sinyal positif/negatif."""
-    return score_from_rows(ind.iloc[-1], ind.iloc[-2])
+    if ind is None or ind.empty:
+        raise ValueError("DataFrame indikator kosong")
+    prev = ind.iloc[-2] if len(ind) >= 2 else None
+    return score_from_rows(ind.iloc[-1], prev)
 
 
 def _as_of(ind: pd.DataFrame) -> str:
@@ -704,6 +708,8 @@ def volume_profile_poc(df: pd.DataFrame, window: int = 60, bins: int = 24) -> di
     from core import pricing as _pricing
     poc = float(_pricing.round_tick(poc_raw))
     last_close = float(sub["close"].iloc[-1])
+    if not math.isfinite(last_close) or last_close <= 0:
+        return None
     dist_pct = round((last_close - poc) / poc * 100.0, 2) if poc > 0 else 0.0
     return {
         "poc": poc,

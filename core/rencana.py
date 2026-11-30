@@ -469,7 +469,7 @@ def make_plan(
 
     scale = max(0.1, min(1.0, float(risk_scale)))
     eff_risk_pct = saran.BASE_RISK_PCT * scale
-    base_pos_pct = float(max_pos_pct) if max_pos_pct is not None else MAX_POS_PCT
+    base_pos_pct = max(0.05, float(max_pos_pct)) if max_pos_pct is not None else MAX_POS_PCT
     eff_max_pos_pct = base_pos_pct * scale
     ps = saran.position_size(
         modal, entry, sl, risk_pct=eff_risk_pct, max_pos_pct=eff_max_pos_pct

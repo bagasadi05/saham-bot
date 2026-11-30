@@ -61,7 +61,10 @@ def check(df: pd.DataFrame | None, today: dt.date | None = None,
             flags["unexplained_jump"] = nj
 
     if {"high", "low"}.issubset(df.columns):
-        bad = int(((df["high"] < df["low"]) | (df["close"] <= 0)).sum())
+        bad_mask = pd.to_numeric(df["high"], errors="coerce") < pd.to_numeric(df["low"], errors="coerce")
+        if close is not None:
+            bad_mask = bad_mask | (close <= 0)
+        bad = int(bad_mask.sum())
         if bad:
             flags["bad_ohlc"] = bad
 

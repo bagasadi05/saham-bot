@@ -9,6 +9,7 @@ from __future__ import annotations
 import html
 import json
 import os
+import threading
 import time
 
 from core import data as datamod
@@ -39,7 +40,7 @@ def save_summary(cache_dir: str, summary: dict) -> str | None:
     try:
         os.makedirs(cache_dir, exist_ok=True)
         path = _cache_path(cache_dir, sym)
-        tmp = path + ".tmp"
+        tmp = f"{path}.tmp.{os.getpid()}.{threading.get_ident()}"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(payload, f, ensure_ascii=False)
         os.replace(tmp, path)

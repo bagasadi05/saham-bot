@@ -161,7 +161,8 @@ def summarize_paper_realized(paper: dict[str, dict]) -> dict:
             open_n += 1
         elif st == "closed" and rec.get("entry"):
             entry = float(rec["entry"])
-            exit_px = float(rec.get("exit_price", entry))
+            raw_exit = rec.get("exit_price")
+            exit_px = float(entry if raw_exit is None else raw_exit)
             if entry > 0:
                 buy_unit = entry * (1.0 + config.IDX_BUY_FEE)
                 sell_unit = exit_px * (1.0 - config.IDX_SELL_FEE)

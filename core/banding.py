@@ -4,6 +4,7 @@ Semua angka dari sumber yang sama dengan /fundamental & /analisis (Yahoo).
 Data yang gagal diambil dilaporkan jujur — tidak ada angka karangan."""
 from __future__ import annotations
 
+import math
 import threading as _threading
 import time as _time
 
@@ -65,17 +66,23 @@ def market_context() -> dict | None:
             df = None
     out = None
     if df is not None and len(df) >= 25:
-        close = df["close"].reset_index(drop=True)
+        close = df["close"].dropna().reset_index(drop=True)
 
         def _pct(back: int) -> float | None:
             try:
-                return float(close.iloc[-1] / close.iloc[-1 - back] - 1) * 100
+                base = float(close.iloc[-1 - back])
+                cur = float(close.iloc[-1])
+                if not (math.isfinite(base) and math.isfinite(cur) and base > 0):
+                    return None
+                return (cur / base - 1) * 100
             except Exception:
                 return None
 
-        out = {"ret20d": _pct(20), "ret60d": _pct(60) if len(close) >= 61 else None, "ret1y": year_return(close)}
-    _mkt_cache["ts"] = _time.time()
-    _mkt_cache["val"] = out  # gagal juga dicache sebentar agar tidak spam
+        if len(close) >= 25:
+            out = {"ret20d": _pct(20), "ret60d": _pct(60) if len(close) >= 61 else None, "ret1y": year_return(close)}
+    with _mkt_lock:
+        _mkt_cache["ts"] = _time.time()
+        _mkt_cache["val"] = out  # gagal juga dicache sebentar agar tidak spam
     return out
 
 
@@ -114,9 +121,15 @@ def sector_context(ticker: str, sector: str | None = None,
             df = None
         if df is None or len(df) < 25:
             continue
-        close = df["close"].reset_index(drop=True)
+        close = df["close"].dropna().reset_index(drop=True)
+        if len(close) < 21:
+            continue
         try:
-            r20 = float(close.iloc[-1] / close.iloc[-21] - 1) * 100
+            base20 = float(close.iloc[-21])
+            cur = float(close.iloc[-1])
+            if not (math.isfinite(base20) and math.isfinite(cur) and base20 > 0):
+                continue
+            r20 = (cur / base20 - 1) * 100
             r1y = year_return(close)
             r20s.append(r20)
             if r1y is not None:
@@ -159,7 +172,7 @@ def compare_row(ticker: str, res: dict | None, fund: dict | None) -> dict:
 
 
 def fmt_cell(v, tpl: str, suffix: str = "") -> str:
-    if v is None:
+    if v is None or (isinstance(v, float) and not math.isfinite(v)):
         return "—"
     try:
         return (tpl % v) + suffix
@@ -192,7 +205,7 @@ def format_table_row(r: dict) -> str:
 
 def pbv_verdict(rows: list[dict]) -> str | None:
     """Kalimat fakta dari angka PBV (bukan rekomendasi)."""
-    with_pbv = [(r["ticker"], r["pbv"]) for r in rows if r["pbv"] is not None]
+    with_pbv = [(r["ticker"], r["pbv"]) for r in rows if r["pbv"] is not None and math.isfinite(float(r["pbv"]))]
     if len(with_pbv) < 2:
         return None
     cheapest = min(with_pbv, key=lambda x: x[1])
@@ -212,12 +225,15 @@ def relative_strength(ind_df, mkt: dict | None = None) -> dict | None:
     c = ind_df["close"].dropna().reset_index(drop=True)
     if len(c) < 21 or float(c.iloc[-21]) <= 0:
         return None
-    s20 = float(c.iloc[-1] / c.iloc[-21] - 1) * 100
-    s60 = float(c.iloc[-1] / c.iloc[-61] - 1) * 100 if len(c) >= 61 and float(c.iloc[-61]) > 0 else None
+    last_c = float(c.iloc[-1])
+    if not math.isfinite(last_c):
+        return None
+    s20 = float(last_c / float(c.iloc[-21]) - 1) * 100
+    s60 = float(last_c / float(c.iloc[-61]) - 1) * 100 if len(c) >= 61 and float(c.iloc[-61]) > 0 else None
     m20 = ctx.get("ret20d")
     m60 = ctx.get("ret60d")
-    rs20 = round(s20 - float(m20), 2) if m20 is not None else None
-    rs60 = round(s60 - float(m60), 2) if (s60 is not None and m60 is not None) else None
+    rs20 = round(s20 - float(m20), 2) if (m20 is not None and math.isfinite(float(m20)) and math.isfinite(s20)) else None
+    rs60 = round(s60 - float(m60), 2) if (s60 is not None and m60 is not None and math.isfinite(float(m60)) and math.isfinite(s60)) else None
     if rs20 is None and rs60 is None:
         return None
     ref = rs20 if rs20 is not None else rs60

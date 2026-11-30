@@ -39,6 +39,7 @@ Aturan berikut bersifat mengikat untuk seluruh analisis emiten, audit order, pem
    - **Pisahkan "zona *value*" vs "zona *entry*"**: bedakan harga wajar (*value*) dari harga eksekusi (*entry*); bila harga bergerak menjauh ke atas dari zona *entry* selama **2 hari bursa berturut-turut**, naikkan zona ke *support* terdekat di bawah harga berjalan atau ubah vonis menjadi **TUNGGU-pantau**, jangan pertahankan zona basi.
    - **Cross-check dengan sinyal tren bot (`PowerScore` / tren)**: bila bot memvonis tren naik jangka pendek sementara zona *entry* berada di bawah harga berjalan, sebutkan konfliknya secara eksplisit.
    - **Audit keterbukaan analisis meleset**: setiap analisis yang meleset (zona tidak tersentuh atau harga bergerak berlawanan) wajib diakui dan dicatat penyebabnya sebelum analisis berikutnya dibuat.
+   - **Hari Katalis Terjadwal (*Upside Miss*, 30 Nov 2026)**: pada hari katalis terjadwal (*rebalancing* indeks MSCI/FTSE/LQ45, *ex-date*, rilis LK), model *zone-prob* berasumsi *drift* nol — pada tren naik yang kuat, peluang tersentuhnya zona di bawah harga **LEBIH RENDAH** dari angka model. Turunkan peluang secara kualitatif, catat faktor katalisnya, dan bila harga lari ke atas sehingga zona tidak tersentuh, itu adalah meleset ke atas (*upside miss*) — akui dan catat penyebabnya, jangan kejar harga *(Preseden 30 Nov 2026: PWON lari +8,33% ke Rp338 di hari efektif rebalancing MSCI dengan volume 4,4x — zona Rp294–Rp300 yang peluang modelnya 53,8%/5 hari di harga Rp312 tinggal 2,9%/4 hari di harga Rp338)*.
 
 6. **Verifikasi Validitas Order, `DAY` vs `GTC` (Pelajaran BRIS 24 Nov 2026 — Stockbit)**:
    - Di Stockbit, validitas *default* order adalah **`DAY` (*Good for Day*)** — order otomatis batal saat bursa tutup bila belum terisi. **`GTC` (*Good Till Canceled*)** HANYA aktif bila eksplisit dipilih lewat *"Set Expiry → Good Till Canceled"* saat memasang order.
@@ -61,6 +62,17 @@ Aturan berikut bersifat mengikat untuk seluruh analisis emiten, audit order, pem
    - **Limit Biasa GTC Stockbit**: Artikel Snips *"Mengenal Fitur Good Till Cancel"* menyebut dua hal bertentangan (`"tidak ada batas waktu"` vs `"paling lama 30 hari"`) — klaim lama `"GTC Stockbit maks. 30 hari"` **SALAH / BELUM TERVERIFIKASI**. Jangan catat tanggal kedaluwarsa pasti untuk GTC limit biasa; catat tanggal pasang dan cek status berkala di tab Order.
    - **Audit Posisi & Tab Order**: Setiap posisi **`MATCH`** wajib dicatat tanggal *match* + sumbernya (tab *History/Order*); status `"tanggal match belum dikonfirmasi"` tidak boleh menggantung lebih dari 1 pantauan harian. Order GTC yang hilang dari daftar tab Order = kedaluwarsa/dibatalkan (catat sebagai gugur + tanggalnya). **Dilarang menyatakan `"order masih antre"` dari ingatan** — yang menentukan adalah daftar order aktual di aplikasi saat ini.
    - **Kewaspadaan Jadwal ARB 2027**: ARB asimetris **7%** (`Kep-00158/BEI/10-2026`) berlaku s.d. **31 Desember 2026**. Jadwal semula ARB simetris (`= ARA`) per 1 Jan 2027 (`Kep-00136`) telah digantikan dengan evaluasi berkala BEI — **JANGAN asumsikan simetris otomatis**; cek pengumuman BEI akhir Des 2026 / awal Jan 2027 sebelum memakai angka ARB untuk SL/risiko (bila simetris berlaku, *gap down* harian bisa mencapai **25–35%**, bukan 7%).
+
+10. **Order Belum Terkonfirmasi = Belum Terpasang (30 Nov 2026)**:
+   - Bila pengguna belum mengonfirmasi order dipasang (setelah diminta mengecek tab Order broker), perlakukan order itu sebagai **BELUM terpasang**: jangan hitung P&L, jangan jadikan sandaran vonis, jangan bangun rencana hari itu di atasnya.
+   - Tanyakan sekali di pantauan sore; bila tetap tanpa jawaban, catat **`"status menggantung"` + tanggalnya** dan jangan menagih lagi hari itu (satu pengingat cukup untuk satu hal).
+   - Status menggantung tidak boleh menggantung lebih dari **1 hari bursa**: verifikasi di pantauan berikutnya; bila ternyata order tidak pernah dipasang, catat **`"tidak dipasang"` + tanggalnya** dan evaluasi ulang rencananya.
+
+11. **Konteks Pantau Harus Segar — Jangan Simpulkan Nasib Order dari Harga (30 Nov 2026)**:
+   - Bila rencana berubah (order dibatalkan/diganti, zona kedaluwarsa, vonis berubah), **perbarui body job pantauan di hari yang sama** — body yang basi menghasilkan kesimpulan yang salah.
+   - Worker pantauan **WAJIB *cross-check* percakapan terbaru** sebelum menyimpulkan nasib order; bila body dan percakapan bertentangan, **percakapan terbaru yang berlaku** — dan laporkan ketidaksesuaiannya agar body diperbaiki.
+   - **Nasib order TIDAK PERNAH disimpulkan dari harga saja**: harga menyentuh limit tidak sama dengan order terisi (antrean, *partial*, order sudah *withdrawn*); harga di bawah limit order `DAY` yang sudah *withdrawn* tidak sama dengan order terisi. Yang menentukan hanya status order di aplikasi broker.
+   - **Verifikasi close kemarin**: catat angka dari masing-masing sumber (bukan klaim `"cocok"` tanpa angka); bila sumber berbeda, catat selisihnya dan pakai sumber dengan tanggal paling baru.
 
 ## Kalkulator Deterministik (`scripts/idx_calc.py`)
 
@@ -153,6 +165,7 @@ Wajib tuliskan **Variant View**, **Pre-Mortem**, dan **Kill Criteria berangka + 
   - **Mode Swing Trading**: Wajib *Stop Loss* otomatis + *Trailing Stop* (geser SL ke titik impas +0,40% setelah TP1).
   - **Mode Hold (6-12+ Bulan)**: *Auto Stop Loss* boleh `OFF` pada emiten berkualitas kuat, dengan syarat disiplin memantau *Kill Criteria* tiap laporan kuartalan serta mengingatkan syarat **dividen bebas pajak 0%** (reinvestasi di Indonesia >= 3 tahun pajak + lapor SPT Tahunan sesuai PMK 18/2021).
 - **Position Sizing Deterministik (`scripts/idx_calc.py size`)**: Otomatis memilih **Scaling-In 40/60 (>=2 lot)** atau **Single-Bullet Support 2 (1 lot)** dengan fee BEI (~0,15% beli / ~0,25% jual) dan peringatan eksplisit jika 1 lot melebihi batas risiko 1% atau terkena *minimum fee* broker.
+- **EV dari Odds Historis Bot (30 Nov 2026)**: Setiap *trade-plan* wajib menampilkan **EV estimasi**: `EV = (peluang TP × Net R:R) − (peluang SL × 1)` dalam satuan **R**. Bila **`EV <= 0`**, vonis maksimal **`HOLD/TUNGGU`** (tidak boleh `BUY`) kecuali ada katalis baru terverifikasi yang dicatat. Odds bot adalah frekuensi historis kasar (`peluang TP + peluang SL` tidak menjumlah 100% karena ada hasil `"tidak kena keduanya"`) — EV adalah estimasi, bukan janji *(Contoh 30 Nov 2026 — PWON: odds TP 35% / SL 58%, Net R:R 2,75 → `EV = 0,35×2,75 − 0,58 = +0,38R` — hit rate 35% tetap layak karena R:R-nya besar; jangan menilai odds tanpa R:R)*.
 
 ### 6. Dasbor Visual Interaktif & Laporan Tertulis Jernih
 

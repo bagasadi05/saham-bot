@@ -7,7 +7,6 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 import config
 from core import kualitas as kvalmod, marketcal, saran as saranmod, store
-from handlers.menu import POPULAR_TICKERS, _clean_cb_ticker, ticker_pick_markup
 from core.reports import esc
 
 _MODAL_PRESETS = (500_000, 1_000_000, 2_000_000, 5_000_000, 10_000_000, 25_000_000)
@@ -653,4 +652,8 @@ async def _guide_content(
         return _guide_pemula_view()
     return None
 
-
+from handlers.menu import (  # noqa: E402
+    POPULAR_TICKERS,
+    _clean_cb_ticker,
+    ticker_pick_markup,
+)

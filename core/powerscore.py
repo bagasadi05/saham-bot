@@ -10,6 +10,8 @@ kondisi SAAT INI, bukan prediksi."""
 
 from __future__ import annotations
 
+import math
+
 from core import analysis
 
 W_TECH, W_FUND, W_NEWS = 0.5, 0.3, 0.2
@@ -36,22 +38,36 @@ def combine(
     Bila ``rel_pct`` (peringkat relatif 12 faktor OOS 0..100) diberikan,
     komponen teknikal memakai kombinasi terkalibrasi & status validasi dicatat jujur.
     """
-    eff_tech = float(tech_pct)
-    if rel_pct is not None:
-        rel_scaled = max(-100.0, min(100.0, (float(rel_pct) - 50.0) * 2.0))
+    def _finite(v) -> float | None:
+        if v is None:
+            return None
+        try:
+            f = float(v)
+            return f if math.isfinite(f) else None
+        except (TypeError, ValueError):
+            return None
+
+    t_val = _finite(tech_pct)
+    eff_tech = t_val if t_val is not None else 0.0
+    r_val = _finite(rel_pct)
+    if r_val is not None:
+        rel_scaled = max(-100.0, min(100.0, (r_val - 50.0) * 2.0))
         eff_tech = 0.5 * eff_tech + 0.5 * rel_scaled
+    f_val = _finite(fund_pct)
+    n_val = _finite(news_pct)
     raw_weights = [("tech", eff_tech, W_TECH)]
-    if fund_pct is not None:
-        raw_weights.append(("fund", fund_pct, W_FUND))
-    if news_pct is not None:
-        raw_weights.append(("news", news_pct, W_NEWS))
+    if f_val is not None:
+        raw_weights.append(("fund", f_val, W_FUND))
+    if n_val is not None:
+        raw_weights.append(("news", n_val, W_NEWS))
     total_w = sum(w for _, _, w in raw_weights)
     weights = {
         name: round(w / total_w, 4) if total_w else 0.0
         for name, _, w in raw_weights
     }
     raw_comp = sum(v * w for _, v, w in raw_weights) / total_w if total_w else 0.0
-    pen = max(0.0, float(forensic_penalty or 0.0))
+    pen_raw = _finite(forensic_penalty)
+    pen = max(0.0, pen_raw) if pen_raw is not None else 0.0
     eff_fund_w = weights.get("fund", W_FUND)
     pen_impact = pen * eff_fund_w if pen > 0 else 0.0
     comp = max(-100.0, min(100.0, raw_comp - pen_impact))
@@ -105,9 +121,9 @@ def combine(
     }
 
 
-def trap_warning(ret20d: float, ret1d: float) -> str | None:
+def trap_warning(ret20d: float | None, ret1d: float | None) -> str | None:
     """Peringatan jebakan momentum — hasil temuan backtest (kasus ANTM -23%)."""
-    if ret20d is not None and ret20d > 15 and ret1d > 0:
+    if ret20d is not None and ret1d is not None and math.isfinite(ret20d) and math.isfinite(ret1d) and ret20d > 15 and ret1d > 0:
         return ("⚠️ <b>Waspada jebakan momentum</b>: harga sudah naik "
                 f"{ret20d:+.0f}% dalam 20 hari. Hasil backtest menunjukkan "
                 "sinyal BUY pasca-lonjakan lebar sering tiba di puncak "

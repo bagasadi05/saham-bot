@@ -124,8 +124,9 @@ def detect_market_structure(ind: pd.DataFrame | None) -> dict[str, Any]:
                 vol_ratio = round(float(vol_s.iloc[-1]) / avg20_vol, 2)
 
     high_s = pd.to_numeric(ind["high"], errors="coerce").dropna() if "high" in ind.columns else close_s
-    prev_high20 = float(high_s.iloc[-21:-1].max()) if len(high_s) >= 21 else float(high_s.max())
-    prev_low20 = float(pd.to_numeric(ind["low"], errors="coerce").dropna().iloc[-21:-1].min()) if "low" in ind.columns and len(ind) >= 21 else float(close_s.min())
+    prev_high20 = float(high_s.iloc[-21:-1].max()) if len(high_s) >= 21 else (float(high_s.max()) if not high_s.empty else float(close_s.max()))
+    low_s = pd.to_numeric(ind["low"], errors="coerce").dropna() if "low" in ind.columns else close_s
+    prev_low20 = float(low_s.iloc[-21:-1].min()) if len(low_s) >= 21 else (float(low_s.min()) if not low_s.empty else float(close_s.min()))
 
     if prev_high20 > 0 and px >= prev_high20 * 0.995:
         if vol_ratio is not None and vol_ratio >= 1.5:
@@ -222,7 +223,7 @@ def build_confluence_matrix(
     # Pilar 3: Momentum & Aliran Dana (CMF20 + RSI Divergence)
     cmf20 = _sf(detail.get("cmf20"))
     rsi_div = detail.get("rsi_divergence") or {}
-    div_type = str(rsi_div.get("type") or "").lower()
+    div_type = str(rsi_div.get("kind") or rsi_div.get("type") or "").lower()
     rsi_v = _sf(snap.get("rsi"))
     if cmf20 is None and rsi_v is None:
         pillars.append({"key": "flow", "label": "Aliran Dana & Momentum", "status": "NA", "tone": "slate", "detail": "CMF20/RSI tidak tersedia"})

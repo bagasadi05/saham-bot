@@ -198,7 +198,7 @@ def _fetch_stock_summary(trade_date: str | None, max_stocks: int,
         # halaman mengulang halaman pertama (baris duplikat, data terpotong).
         data = _get(f"{BASE}/TradingSummary/GetStockSummary", s,
                     params={**params, "start": start})
-        d = data.get("data", [])
+        d = (data.get("data") or []) if isinstance(data, dict) else []
         rows.extend(d)
         if until and find_row(rows, until):
             break          # emiten yang dicari sudah ketemu, jangan lanjut
@@ -217,7 +217,8 @@ def get_index_summary(ttl: float | None = None) -> list[dict]:
 def _fetch_index_summary() -> list[dict]:
     if not _direct_fetch_enabled():
         raise IDXTidakTersedia("Fetch langsung idx.co.id dimatikan (IDX_DIRECT_FETCH=0)")
-    return _get(f"{BASE}/TradingSummary/GetIndexSummary", _scraper()).get("data", [])
+    data = _get(f"{BASE}/TradingSummary/GetIndexSummary", _scraper())
+    return (data.get("data") or []) if isinstance(data, dict) else []
 
 
 def foreign_fields(row: dict) -> dict:
@@ -226,7 +227,7 @@ def foreign_fields(row: dict) -> dict:
 
 def find_row(rows: list[dict], code: str) -> dict | None:
     c = code.upper().replace(".JK", "")
-    return next((r for r in rows if r.get("StockCode", "").upper() == c), None)
+    return next((r for r in rows if str(r.get("StockCode") or "").upper() == c), None)
 
 
 def to_pct(row: dict) -> float:

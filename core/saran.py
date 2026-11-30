@@ -8,6 +8,7 @@ backtest yang memakai fill bar berikutnya + komisi.
 from __future__ import annotations
 
 import logging
+import math
 import config
 from collections import Counter
 from datetime import date
@@ -129,7 +130,7 @@ def position_size(modal: float, entry: float, sl: float,
     (risiko/lembar melebihi batas risiko modal) → sinyal dilewati.
     """
     entry, sl, modal = float(entry), float(sl), float(modal)
-    if modal <= 0 or entry <= 0:
+    if not (math.isfinite(modal) and math.isfinite(entry) and math.isfinite(sl)) or modal <= 0 or entry <= 0:
         return {"risk": 0.0, "budget": 0, "shares": 0, "lots": 0,
                 "value": 0, "real_risk": 0}
     risk = max(entry - sl, 0.0)
@@ -269,7 +270,7 @@ def pick(analyzed: list[dict], modal: int | None = None,
     for c in ranked:
         if len(buys) >= TOP_N:
             break
-        if c["ret20d"] > TRAP_RET20D:
+        if c.get("ret20d") is not None and c["ret20d"] > TRAP_RET20D:
             continue
         if use_rel:
             if c["rel_pct"] < 60:
@@ -738,8 +739,17 @@ def chandelier_trailing_stop(
     pure-Python ketika panjang histori < ``length`` atau library absen.
     Ratcheting menjaga level trailing tidak pernah turun saat harga naik.
     """
-    prev_val = float(prev_stop) if prev_stop is not None and float(prev_stop) > 0 else None
-    atr_arg = float(atr) if atr is not None and float(atr) > 0 else None
+    def _sf_pos(v) -> float | None:
+        if v is None:
+            return None
+        try:
+            f = float(v)
+            return f if (math.isfinite(f) and f > 0) else None
+        except (TypeError, ValueError):
+            return None
+
+    prev_val = _sf_pos(prev_stop)
+    atr_arg = _sf_pos(atr)
     if df is None or not isinstance(df, pd.DataFrame) or df.empty:
         stop_px = pricing.round_tick(prev_val) if prev_val else None
         return {

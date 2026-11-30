@@ -41,6 +41,7 @@ COPY data/validation.json ./data/validation.json
 COPY data/idx_universe.json ./data/idx_universe.json
 COPY data/idx_sectors.json ./data/idx_sectors.json
 COPY data/idx_syariah.json ./data/idx_syariah.json
+COPY data/corp_action_overrides.json ./data/corp_action_overrides.json
 COPY tools/ ./tools/
 
 # user non-root & folder data untuk volume

@@ -337,13 +337,14 @@ def get_desktop_ui_state(chat_id: int | str) -> dict:
 
 def set_desktop_ui_state(chat_id: int | str, **updates: object) -> dict:
     """Gabungkan ``updates`` ke state tersimpan, simpan, dan kembalikan state baru."""
-    current = get_desktop_ui_state(chat_id)
-    current.update(updates)
-    clean = decode_ui_state(json.dumps(current, ensure_ascii=False))
+    cid = str(chat_id)
     with _store._db() as conn:
+        current = decode_ui_state(_read_chat_setting(conn, cid, _DESKTOP_UI_STATE_KEY))
+        current.update(updates)
+        clean = decode_ui_state(json.dumps(current, ensure_ascii=False))
         _upsert_chat_setting(
             conn,
-            str(chat_id),
+            cid,
             _DESKTOP_UI_STATE_KEY,
             json.dumps(clean, ensure_ascii=False),
         )

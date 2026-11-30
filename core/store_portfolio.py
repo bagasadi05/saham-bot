@@ -363,14 +363,18 @@ def save_signal_context(
     mode: str | None = None,
 ) -> None:
     """Simpan konteks sinyal per (chat, ticker) tanpa menimpa rencana beli oleh tanya jual."""
-    if signal_price is None or float(signal_price) <= 0:
+    try:
+        sig_px = float(signal_price) if signal_price is not None else 0.0
+    except (TypeError, ValueError):
+        return
+    if not math.isfinite(sig_px) or sig_px <= 0:
         return
     cid = str(chat_id)
     t = str(ticker).upper()
     now = _stamp()
     eff_intent = _resolve_context_intent(source, intent, mode)
-    sl_v = float(sl) if sl else None
-    tp_v = float(tp) if tp else None
+    sl_v = float(sl) if sl is not None and math.isfinite(float(sl)) and float(sl) > 0 else None
+    tp_v = float(tp) if tp is not None and math.isfinite(float(tp)) and float(tp) > 0 else None
     lots_v = int(suggested_lots) if suggested_lots and int(suggested_lots) > 0 else None
     src_v = str(source or ("tanya_jual" if eff_intent == "jual" else "manual"))
     tdate_v = str(trade_date or "")

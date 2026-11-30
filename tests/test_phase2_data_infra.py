@@ -68,7 +68,7 @@ def test_p25_fallback_eodhd_opt_in_dan_simpan_cache(tmp_path, monkeypatch):
     assert df is not None
     assert len(urls) == 1 and "eodhd.com/api/eod/BBCA.JK" in urls[0]
     assert df.attrs["provider"] == "eodhd"
-    assert df.attrs["provenance"] == "fallback"
+    assert df.attrs["provenance"] == "live"
     assert df.attrs["adjusted"] is True
     assert df.attrs["repaired_count"] == 0
     # Proporsional disesuaikan dengan adjusted_close / close (0.5x)

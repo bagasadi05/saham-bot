@@ -210,7 +210,7 @@ def auto_reject_pct(
     if d > end and not allow_expired:
         return None
     p = float(price)
-    if p <= 10:
+    if not math.isfinite(p) or p <= 10:
         return None
     if p <= 200:
         return 35.0
@@ -277,7 +277,7 @@ def arb_pct(
 ) -> float | None:
     """Persentase batas ARB harian BEI sesuai papan & tanggal (None untuk Rp1–10)."""
     p = float(price)
-    if p <= 10:
+    if not math.isfinite(p) or p <= 10:
         return None
     if _is_special_board(board):
         return 10.0
@@ -367,7 +367,11 @@ def check_arb_gap_risk(
         }
 
     d = _coerce_date(dt) or _today_wib()
-    ref = float(prev_close) if (prev_close and float(prev_close) > 0) else e
+    try:
+        prev_v = float(prev_close) if prev_close is not None else 0.0
+    except (TypeError, ValueError):
+        prev_v = 0.0
+    ref = prev_v if (math.isfinite(prev_v) and prev_v > 0) else e
     floor = arb_floor_price(ref, dt=d, board=board)
     board_floor = min_board_floor(d, board=board)
     pct_arb = arb_pct(ref, d, board=board)

@@ -190,4 +190,4 @@ def parse_rupiah(tok: str) -> float | None:
         val = float(s)
     except ValueError:
         return None
-    return val * mult if val > 0 else None
+    return val * mult if math.isfinite(val) and val > 0 else None

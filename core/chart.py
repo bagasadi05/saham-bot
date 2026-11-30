@@ -122,9 +122,10 @@ def build_chart(
     ax1.set_ylabel("Harga (Rp)", color="white", fontsize=9)
 
     # Panel 2 — volume
-    vols = df["volume"].fillna(0.0)
+    vols = df["volume"].fillna(0.0) if "volume" in df.columns else pd.Series(0.0, index=df.index)
+    opens_s = df["open"] if "open" in df.columns else df["close"]
     bar_c = ["#26a69a" if o <= c else "#ef5350"
-             for o, c in zip(df["open"], df["close"], strict=True)]
+             for o, c in zip(opens_s, df["close"], strict=True)]
     ax2.bar(x, vols, color=bar_c, width=0.75, alpha=.8)
     ax2.plot(x, df["vol_avg20"], color="#546e7a", lw=1, label="Vol avg 20d")
     ax2.set_ylabel("Volume", color="white", fontsize=9)

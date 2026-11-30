@@ -10,7 +10,9 @@ rezim pasar, dan skornya, lalu mengevaluasi terhadap data OHLCV aktual:
 from __future__ import annotations
 
 import json
+import math
 import os
+import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -31,9 +33,16 @@ def _load_records(path: Path = DEFAULT_TRACKER_PATH) -> list[dict]:
 
 def _save_records(records: list[dict], path: Path = DEFAULT_TRACKER_PATH) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(records, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, path)
+    tmp = path.with_name(f"{path.name}.tmp.{os.getpid()}.{threading.get_ident()}")
+    try:
+        tmp.write_text(json.dumps(records, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
 
 
 def record_recommendation(
@@ -115,12 +124,16 @@ def _evaluate_one(
     entry_low = float(rec["entry_low"])
     sl = float(rec["sl"])
     tp1 = float(rec["tp1"])
+    if not (math.isfinite(entry_high) and entry_high > 0 and math.isfinite(entry_low)):
+        return rec
 
     filled_i = None
     fill_px = None
-    for i in after_idx[:entry_expiry_days]:
+    for i in after_idx[:max(0, entry_expiry_days)]:
         lo = float(lows.iloc[i])
         hi = float(highs.iloc[i])
+        if not (math.isfinite(lo) and math.isfinite(hi)):
+            continue
         if lo <= entry_high:
             filled_i = i
             fill_px = min(entry_high, max(entry_low, lo)) if hi >= entry_low else entry_high
@@ -137,10 +150,17 @@ def _evaluate_one(
     rec["filled_date"] = dates[filled_i]
     rec["fill_price"] = round(fill_px, 2)
 
-    post_bars = [i for i in after_idx if i >= filled_i][:horizon_days]
+    if not (fill_px and math.isfinite(fill_px) and fill_px > 0):
+        return rec
+
+    post_bars = [i for i in after_idx if i >= filled_i][:max(0, horizon_days)]
+    if not post_bars:
+        return rec
     for i in post_bars:
         lo = float(lows.iloc[i])
         hi = float(highs.iloc[i])
+        if not (math.isfinite(lo) and math.isfinite(hi)):
+            continue
         # Konservatif: bila SL dan TP1 sama-sama tersentuh di bar yang sama, anggap SL kena dulu
         if lo <= sl:
             gross = (sl - fill_px) / fill_px * 100.0
@@ -163,8 +183,9 @@ def _evaluate_one(
 
     last_i = post_bars[-1]
     last_close = float(closes.iloc[last_i])
-    gross = (last_close - fill_px) / fill_px * 100.0
-    rec["return_pct"] = round(gross - fee_roundtrip_pct, 2)
+    if math.isfinite(last_close):
+        gross = (last_close - fill_px) / fill_px * 100.0
+        rec["return_pct"] = round(gross - fee_roundtrip_pct, 2)
     rec["evaluated_at"] = now_iso
     if len(post_bars) >= horizon_days:
         rec["status"] = "CLOSED"
