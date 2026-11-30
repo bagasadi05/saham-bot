@@ -1,0 +1,9 @@
+[Unit]
+Description=Kirim Alert Telegram saat saham-bot Gagal
+
+[Service]
+Type=oneshot
+User=botuser
+Group=botuser
+EnvironmentFile=/opt/saham-bot/.env
+ExecStart=/bin/sh -c 'if [ -n "$BOT_TOKEN" ] && [ -n "$ADMIN_CHAT_ID" ]; then /usr/bin/curl -fsS -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" --data-urlencode "chat_id=${ADMIN_CHAT_ID}" --data-urlencode "text=⚠️ ALERT: Service saham-bot di VPS berhenti/gagal setelah melewati batas restart. Cek: journalctl -u saham-bot -n 50"; fi'

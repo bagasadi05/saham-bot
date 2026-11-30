@@ -230,3 +230,24 @@ journalctl -u saham-bot -f        # lihat log
   bersama tahun berjalan belum masuk paket, isi `MARKET_HOLIDAYS` di `.env`
   supaya job alert & autoscan tidak jalan di hari libur
 - ⚠️ Bukan saran investasi — DYOR senantiasa
+
+
+## Alternatif Native VPS tanpa Docker (`systemd` 24/7)
+
+Jika ingin menjalankan `bot.py` langsung di VPS Ubuntu/Debian tanpa Docker (paling ringan dan stabil, auto-restart saat *crash*/*reboot*, user non-root `botuser`, serta alert Telegram saat gagal):
+
+```bash
+git clone https://github.com/bagasadi05/saham-bot.git /opt/saham-bot
+cd /opt/saham-bot
+sudo bash deploy/systemd/install-systemd.sh
+sudo nano /opt/saham-bot/.env   # isi BOT_TOKEN, ALLOWED_USER_IDS, ADMIN_CHAT_ID
+sudo systemctl enable --now saham-bot
+```
+
+Perintah pengelolaan harian:
+
+- Status & RAM: `sudo systemctl status saham-bot`
+- Log real-time: `sudo journalctl -u saham-bot -f`
+- Restart setelah update: `sudo -u botuser git -C /opt/saham-bot pull origin main && sudo systemctl restart saham-bot`
+
+File konfigurasi lengkap tersedia di `deploy/systemd/saham-bot.service` dan `deploy/systemd/saham-bot-alert.service`. Pastikan tidak menjalankan `tools/keepalive.py` bersamaan dengan `systemd` agar tidak terjadi konflik *double polling* Telegram.

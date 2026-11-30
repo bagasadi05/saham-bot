@@ -1,0 +1,45 @@
+[Unit]
+Description=SahamBuddy Telegram Bot (saham-bot)
+After=network-online.target
+Wants=network-online.target
+OnFailure=saham-bot-alert.service
+# Cegah loop restart tanpa henti jika error fatal (maks 5x dalam 5 menit)
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=botuser
+Group=botuser
+WorkingDirectory=/opt/saham-bot
+
+# Muat BOT_TOKEN, ALLOWED_USER_IDS, ADMIN_CHAT_ID, dll dari .env
+EnvironmentFile=/opt/saham-bot/.env
+Environment=PYTHONUNBUFFERED=1
+Environment=TZ=Asia/Jakarta
+
+# Jalankan langsung binary Python dari virtualenv (tanpa bash wrapper)
+ExecStart=/opt/saham-bot/.venv/bin/python -u /opt/saham-bot/bot.py
+
+# Kebijakan auto-restart & shutdown rapi
+Restart=always
+RestartSec=10
+TimeoutStopSec=30
+KillSignal=SIGTERM
+
+# Logging rapi ke systemd journal
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=saham-bot
+
+# Hardening keamanan & batas resource (naikkan MemoryMax ke 2G jika pakai model ML lokal)
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/saham-bot
+MemoryMax=768M
+CPUQuota=80%
+
+[Install]
+WantedBy=multi-user.target
