@@ -1,3 +1,20 @@
+function fmtPowerLabel(rating, verdict) {
+  const r = String(rating || 'NETRAL').toUpperCase();
+  const v = String(verdict || '').toUpperCase();
+  const baseMap = {
+    'STRONG BUY': 'KONDISI KUAT',
+    'BUY': 'CENDERUNG POSITIF',
+    'NETRAL': 'NETRAL',
+    'SELL': 'CENDERUNG LEMAH',
+    'STRONG SELL': 'KONDISI LEMAH',
+  };
+  const label = baseMap[r] || r;
+  if ((r === 'STRONG BUY' || r === 'BUY') && (v === 'TUNGGU' || v === 'HINDARI')) {
+    return `${label} · Tunggu Timing`;
+  }
+  return label;
+}
+
 const state = {
   tab: 'pasar',
   chatId: 'desktop',
@@ -1403,7 +1420,8 @@ async function loadCek() {
     const news = d.news || {};
 
     document.getElementById('cek-title').textContent = `${d.ticker} — ${d.name || d.ticker}`;
-    document.getElementById('cek-meta').textContent = `${d.sector || '—'} (${d.board || '—'}) · ${d.syariah ? 'SYARIAH (ISSI)' : 'Non-ISSI'} · PowerScore: ${ps.rating || '—'} (${ps.pct ?? 0}%)`;
+    const psHuman = fmtPowerLabel(ps.rating, cek.verdict);
+    document.getElementById('cek-meta').textContent = `${d.sector || '—'} (${d.board || '—'}) · ${d.syariah ? 'SYARIAH (ISSI)' : 'Non-ISSI'} · Skor Kondisi: ${psHuman} (${ps.pct ?? 0}%)`;
     document.getElementById('cek-price').textContent = fmtRp(snap.close);
     document.getElementById('cek-ret').textContent = fmtPct(snap.ret1d);
     document.getElementById('cek-ret').className = `mono text-xs ${(snap.ret1d||0)>=0?'text-emerald-400':'text-rose-400'}`;
@@ -1424,7 +1442,7 @@ async function loadCek() {
       psWrap.classList.remove('hidden');
       psBar.style.width = `${norm}%`;
       psBar.className = `h-full rounded-full transition-all duration-500 ${pct >= 30 ? 'bg-gradient-to-r from-sky-400 to-emerald-400' : (pct <= -20 ? 'bg-gradient-to-r from-rose-500 to-amber-500' : 'bg-gradient-to-r from-amber-400 to-sky-400')}`;
-      psLbl.textContent = `${ps.rating || 'NETRAL'} (${pct >= 0 ? '+' : ''}${Math.round(pct)}%)`;
+      psLbl.textContent = `${psHuman} (${pct >= 0 ? '+' : ''}${Math.round(pct)}%)`;
     }
     if (glow) {
       glow.className = `absolute top-0 inset-x-0 h-[2px] ${v==='LAYAK'?'bg-gradient-to-r from-emerald-400 via-sky-400 to-transparent':(v==='HINDARI'?'bg-gradient-to-r from-rose-500 via-amber-500 to-transparent':'bg-gradient-to-r from-amber-400 via-sky-400 to-transparent')}`;
@@ -2634,7 +2652,7 @@ async function loadCompare() {
       ['Harga Terakhir', it => `<b class="mono text-white">${fmtRp(it.close)}</b>`],
       ['Return 1H / 20H', it => `<span class="mono ${(it.ret1d||0)>=0?'text-emerald-400':'text-rose-400'}">${fmtPct(it.ret1d)}</span> · <span class="mono ${it.ret20d===bestRet20?'text-emerald-300 font-bold':'text-slate-300'}">${fmtPct(it.ret20d)}</span>`],
       ['Verdict Ceklist', it => `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${it.verdict==='LAYAK'?'bg-emerald-500/20 text-emerald-300':(it.verdict==='HINDARI'?'bg-rose-500/20 text-rose-300':'bg-amber-500/20 text-amber-300')}">${esc(it.verdict)} (${it.points ?? '-'} pt)</span>`],
-      ['PowerScore', it => `<span class="mono ${it.powerscore_pct===bestPs?'text-emerald-400 font-bold':'text-slate-200'}">${esc(it.powerscore_rating || '—')} (${it.powerscore_pct ?? '—'}%)</span>`],
+      ['Skor Kondisi', it => `<span class="mono ${it.powerscore_pct===bestPs?'text-emerald-400 font-bold':'text-slate-200'}">${esc(fmtPowerLabel(it.powerscore_rating, it.verdict))} (${it.powerscore_pct ?? '—'}%)</span>`],
       ['Skor Fundamental', it => `<span class="mono ${it.fund_pct===bestFund?'text-emerald-400 font-bold':'text-slate-200'}">${it.fund_pct != null ? Math.round(it.fund_pct) + '%' : '—'}</span>`],
       ['FCF Yield / EV-EBITDA', it => `<span class="mono text-slate-300">${it.fcf_yield != null ? Number(it.fcf_yield).toFixed(1) + '%' : '—'} · ${it.ev_ebitda != null ? Number(it.ev_ebitda).toFixed(1) + 'x' : '—'}</span>`],
       ['RSI (14)', it => `<span class="mono text-sky-300">${it.rsi != null ? Number(it.rsi).toFixed(1) : '—'}</span>`],
