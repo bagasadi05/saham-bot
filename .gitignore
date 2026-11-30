@@ -47,3 +47,7 @@ dist/
 !data/lgbm_expanded_20d.json
 !data/lgbm_syariah_5d.json
 !data/quality_combo.json
+bot_keepalive.log*
+bot_keepalive.pid
+bot_status.txt
+desktop_web.log
