@@ -188,10 +188,21 @@ def _collect_data_and_arb_warnings(
 
     quality = res.get("quality") if isinstance(res.get("quality"), dict) else {}
     flags = quality.get("flags") if isinstance(quality.get("flags"), dict) else {}
-    if flags.get("volume_nol"):
+    if flags.get("consecutive_zero_volume"):
+        _add_warn(
+            f"DATA_ERROR: {flags['consecutive_zero_volume']} bar beruntun volume 0 terdeteksi "
+            "(indikasi suspensi/data rusak)",
+            -3,
+        )
+    elif flags.get("volume_nol"):
         _add_warn(
             f"Peringatan suspensi/likuiditas: {flags['volume_nol']} bar volume 0 terdeteksi",
             -2,
+        )
+    if flags.get("non_positive_price") or (price is not None and price <= 0):
+        _add_warn(
+            "DATA_ERROR: harga <= 0 terdeteksi (data harga tidak valid)",
+            -3,
         )
     if flags.get("stale_days"):
         _add_warn(
@@ -410,6 +421,22 @@ def build(*, res: dict | None, fund: dict | None, fund_raw: dict | None,
                   "headline": head, "detail": detail})
 
     # 2. Kinerja harga 20h vs peers & ambang valuasi absolut ----------------
+    fund_checked = fundamental.sanity_check_fundamentals(fund_raw) if fund_raw else {}
+    fund_sanity_flags = list(fund_checked.get("sanity_flags") or [])
+    fund_data_error = bool(
+        fund_checked.get("data_error")
+        or (isinstance(fund, dict) and fund.get("data_error"))
+    )
+    cross_source_warnings: list[str] = []
+    for src_box in (fund_raw, fund if isinstance(fund, dict) else {}, res):
+        for w_cs in (src_box.get("cross_source_warnings") or []):
+            w_txt = _strip_html(str(w_cs)).strip()
+            if w_txt and w_txt not in cross_source_warnings:
+                cross_source_warnings.append(w_txt)
+    for w_cs in cross_source_warnings:
+        if w_cs not in warnings:
+            warnings.append(w_cs)
+
     per = _num(fund_raw.get("per"))
     pbv = _num(fund_raw.get("pbv"))
     roe = fundamental.normalize_roe(
@@ -425,7 +452,22 @@ def build(*, res: dict | None, fund: dict | None, fund_raw: dict | None,
     both_present = per is not None and pbv is not None
     both_murah = per_murah and pbv_murah
     one_murah = per_murah or pbv_murah
-    if per is None and pbv is None and roe is None:
+    if fund_data_error:
+        # Emiten dengan DATA_ERROR dikecualikan dari skor valuasi fundamental
+        v_status = "bad"
+        v_head = "DATA_ERROR (dikecualikan dari skor fundamental)"
+        v_detail = " · ".join(fund_sanity_flags) if fund_sanity_flags else "anomali data fundamental"
+        for sflg in fund_sanity_flags:
+            w_msg = f"DATA_ERROR fundamental: {sflg}"
+            if w_msg not in warnings:
+                warnings.append(w_msg)
+            facts.append((-3, w_msg))
+        if not fund_sanity_flags:
+            w_msg = "DATA_ERROR fundamental: emiten dikecualikan dari skor fundamental"
+            if w_msg not in warnings:
+                warnings.append(w_msg)
+            facts.append((-3, w_msg))
+    elif per is None and pbv is None and roe is None:
         v_status, v_head = "na", "valuasi tidak tersedia"
         missing.append("valuasi")
         v_detail = ""
@@ -727,6 +769,16 @@ def build(*, res: dict | None, fund: dict | None, fund_raw: dict | None,
             bear_points.append(t)
     bear_points = bear_points[:3]
 
+    ohlcv_quality = res.get("quality") if isinstance(res.get("quality"), dict) else {}
+    ohlcv_flags = ohlcv_quality.get("flags") if isinstance(ohlcv_quality.get("flags"), dict) else {}
+    ohlcv_data_error = bool(
+        ohlcv_quality.get("data_error")
+        or ohlcv_flags.get("consecutive_zero_volume")
+        or ohlcv_flags.get("non_positive_price")
+    )
+    price_data_error = price is not None and price <= 0
+    is_data_error = fund_data_error or ohlcv_data_error or price_data_error
+
     return {
         "ticker": res.get("ticker") or (fund_raw.get("symbol") or ""),
         "price": price,
@@ -743,4 +795,13 @@ def build(*, res: dict | None, fund: dict | None, fund_raw: dict | None,
         "quarterly": qt,
         "missing": missing,
         "warnings": warnings,
+        "status": "DATA_ERROR" if is_data_error else "OK",
+        "data_error": is_data_error,
+        "fundamental_excluded": fund_data_error,
+        "fundamental_status": "DATA_ERROR" if fund_data_error else ("NA" if not fund_raw else "OK"),
+        "sanity_flags": fund_sanity_flags,
+        "cross_source_warnings": cross_source_warnings,
     }
+
+
+cek_saham = build

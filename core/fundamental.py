@@ -75,17 +75,18 @@ def normalize_roe(v, unit: str | None = None) -> float | None:
 def build_filing_note(f: dict | None) -> str:
     """Catatan jujur keterlambatan laporan keuangan (POJK 14 / TTM vs tahunan)."""
     raw = f or {}
+    src_name = "EODHD" if str(raw.get("source") or "").lower() == "eodhd" else "Yahoo Finance"
     filing_date = raw.get("filing_date")
     as_of = raw.get("as_of")
     if filing_date:
-        return f"Tanggal rilis/filing: {filing_date} (data agregator Yahoo Finance)"
+        return f"Tanggal rilis/filing: {filing_date} (data agregator {src_name})"
     if as_of:
         return (
-            f"Periode {as_of} (TTM/ringkasan Yahoo Finance; tanggal rilis filing BEI / "
+            f"Periode {as_of} (TTM/ringkasan {src_name}; tanggal rilis filing BEI / "
             "POJK 14 tidak tersedia — cek keterlambatan laporan resmi)"
         )
     return (
-        "Tanggal filing/periode laporan tidak tersedia (data TTM vs tahunan Yahoo bisa "
+        f"Tanggal filing/periode laporan tidak tersedia (data TTM vs tahunan {src_name} bisa "
         "tertinggal dari rilis BEI/POJK 14)"
     )
 
@@ -131,7 +132,8 @@ def is_financial_sector(sector: str | None) -> bool:
 _NUMERIC_FUND_FIELDS = (
     "per", "pbv", "eps", "div_yield", "roe", "margin", "debt_eq",
     "ocf", "fcf", "net_income", "total_cash", "total_debt",
-    "current_ratio", "payout_ratio", "ev_ebitda", "market_cap",
+    "current_ratio", "payout_ratio", "ev_ebitda", "ebitda",
+    "market_cap", "price", "close",
 )
 
 
@@ -144,14 +146,76 @@ def _is_non_finite_number(v) -> bool:
         return False
 
 
-def sanity_check_fundamentals(fund: dict | None) -> dict:
-    """Validasi kewajaran rasio fundamental & karantina nilai absurd dari skor.
+def _get_eodhd_module():
+    """Import lazy core.eodhd agar aman bila modul belum/tidak tersedia."""
+    try:
+        from core import eodhd as _eodhd
+        return _eodhd
+    except Exception:
+        return None
 
-    Nilai yang melanggar batas kewajaran tidak dihapus diam-diam melainkan:
-      - ditandai dengan pesan manusiawi di ``sanity_flags``,
-      - dicatat nama field-nya di ``quarantined_fields`` (dan nilai mentah di
-        ``quarantined_raw``),
-      - diset ``None`` pada dict hasil agar tidak ikut dinilai bagus di skor.
+
+def compare_fundamental_sources(
+    primary: dict | None,
+    secondary: dict | None,
+    *,
+    threshold_pct: float = 5.0,
+) -> list[str]:
+    """Bandingkan close, PER, dan PBV antar sumber (EODHD vs Yahoo) dengan ambang >5%."""
+    eodhd_mod = _get_eodhd_module()
+    if eodhd_mod is not None and callable(getattr(eodhd_mod, "compare_sources", None)):
+        try:
+            res = eodhd_mod.compare_sources(primary, secondary, threshold_pct=threshold_pct)
+            return list(res) if isinstance(res, (list, tuple)) else []
+        except Exception:
+            pass
+    if not isinstance(primary, dict) or not isinstance(secondary, dict):
+        return []
+    warnings: list[str] = []
+    checks = (
+        ("close", "Harga close", ("close", "price"), ""),
+        ("per", "PER", ("per",), "x"),
+        ("pbv", "PBV", ("pbv",), "x"),
+    )
+    for _key, label, aliases, suffix in checks:
+        v1 = next(
+            (_finite_float(primary.get(a)) for a in aliases if _finite_float(primary.get(a)) is not None),
+            None,
+        )
+        v2 = next(
+            (_finite_float(secondary.get(a)) for a in aliases if _finite_float(secondary.get(a)) is not None),
+            None,
+        )
+        if v1 is None or v2 is None or v1 <= 0 or v2 <= 0:
+            continue
+        diff_pct = abs(v1 - v2) / max(abs(v1), abs(v2)) * 100.0
+        if diff_pct > threshold_pct:
+            warnings.append(
+                f"Selisih {label} antar sumber (EODHD vs Yahoo): "
+                f"{v1:.2f}{suffix} vs {v2:.2f}{suffix} ({diff_pct:.1f}% > {threshold_pct:.0f}%)"
+            )
+    return warnings
+
+
+def sanity_check_fundamentals(fund: dict | None) -> dict:
+    """Validasi kewajaran rasio fundamental & karantina nilai absurd sebelum scoring.
+
+    Aturan DATA_ERROR (mengecualikan emiten dari skor fundamental: ``data_error=True``,
+    ``excluded=True``, ``status='DATA_ERROR'``):
+      1. Nilai NaN / Inf pada field numerik.
+      2. PER < 0 atau PER > 1000.
+      3. PBV < 0 atau PBV > 50.
+      4. Current Ratio (CR) > 100 atau CR < 0.
+      5. FCF > OCF dan FCF > 2 * OCF (saat OCF > 0), atau FCF > 0 saat OCF <= 0 (ekstrem).
+      6. EV/EBITDA < 0 padahal EBITDA > 0.
+      7. Harga (price / close) <= 0 bila disuplai.
+      8. Pola absurd tambahan: ROE di luar -150%..+150%.
+
+    Karantina non-fatal tambahan (tetap dikarantina dari skor tanpa mengarang):
+      - 0 <= PER < 2.0 (indikasi one-off gain seperti SRTG PER 1.77).
+      - 50 < CR <= 100.
+      - 1.20 * OCF < FCF <= 2.0 * OCF saat OCF > 0.
+      - PBV == 0.
 
     Idempoten: aman dipanggil saat fetch maupun saat scoring/forensic.
     """
@@ -159,10 +223,14 @@ def sanity_check_fundamentals(fund: dict | None) -> dict:
     sanity_flags: list[str] = list(clean.get("sanity_flags") or [])
     quarantined_fields: list[str] = list(clean.get("quarantined_fields") or [])
     quarantined_raw: dict = dict(clean.get("quarantined_raw") or {})
+    data_error_flags: list[str] = list(clean.get("data_error_flags") or [])
+    prior_data_error = bool(clean.get("data_error"))
 
-    def _quarantine(field: str, message: str, raw_val) -> None:
+    def _quarantine(field: str, message: str, raw_val, *, fatal: bool = False) -> None:
         if message not in sanity_flags:
             sanity_flags.append(message)
+        if fatal and message not in data_error_flags:
+            data_error_flags.append(message)
         if field not in quarantined_fields:
             quarantined_fields.append(field)
         if _is_non_finite_number(raw_val):
@@ -171,7 +239,7 @@ def sanity_check_fundamentals(fund: dict | None) -> dict:
             quarantined_raw[field] = raw_val
         clean[field] = None
 
-    # 1. Nilai NaN / Inf pada field numerik
+    # 1. Nilai NaN / Inf pada field numerik -> DATA_ERROR
     for field in _NUMERIC_FUND_FIELDS:
         if field in clean and _is_non_finite_number(clean[field]):
             raw_v = clean[field]
@@ -179,9 +247,10 @@ def sanity_check_fundamentals(fund: dict | None) -> dict:
                 field,
                 f"{field} bernilai non-finit ({raw_v}) — dikarantina dari analisis",
                 raw_v,
+                fatal=True,
             )
 
-    # 2. PER ekstrem rendah atau negatif (< 0 atau < 2.0, mis. one-off gain SRTG PER 1.77)
+    # 2. PER < 0 atau PER > 1000 -> DATA_ERROR; 0 <= PER < 2.0 -> karantina one-off gain
     per = _finite_float(clean.get("per"))
     if per is not None:
         if per < 0:
@@ -189,68 +258,142 @@ def sanity_check_fundamentals(fund: dict | None) -> dict:
                 "per",
                 f"PER {per:.2f}x negatif (laba rugi / anomali) — dikarantina dari skor valuasi",
                 per,
+                fatal=True,
+            )
+        elif per > 1000.0:
+            _quarantine(
+                "per",
+                f"PER {per:.2f}x ekstrem (> 1000x; indikasi anomali data) — dikarantina dari skor valuasi",
+                per,
+                fatal=True,
             )
         elif per < 2.0:
             _quarantine(
                 "per",
                 f"PER {per:.2f}x terlalu rendah (< 2,0x; indikasi one-off gain / anomali data) — dikarantina dari skor valuasi",
                 per,
+                fatal=False,
             )
 
-    # 3. Current Ratio absurd (> 50x, mis. CR 5107, atau negatif)
+    # 3. Current Ratio: CR > 100 atau CR < 0 -> DATA_ERROR; > 50 -> karantina
     cr = _finite_float(clean.get("current_ratio"))
     if cr is not None:
-        if cr > 50.0:
+        if cr > 100.0:
+            _quarantine(
+                "current_ratio",
+                f"Current ratio {cr:.2f}x tidak wajar (> 100x; indikasi anomali neraca/data) — dikarantina",
+                cr,
+                fatal=True,
+            )
+        elif cr > 50.0:
             _quarantine(
                 "current_ratio",
                 f"Current ratio {cr:.2f}x tidak wajar (> 50x; indikasi anomali neraca/data) — dikarantina",
                 cr,
+                fatal=False,
             )
         elif cr < 0:
             _quarantine(
                 "current_ratio",
                 f"Current ratio {cr:.2f}x negatif (anomali neraca/data) — dikarantina",
                 cr,
+                fatal=True,
             )
 
-    # 4. FCF > OCF lebih dari 20% saat OCF > 0 (mismatch akuntansi/mata uang)
+    # 4. FCF vs OCF: FCF > 2*OCF (OCF > 0) atau FCF > 0 saat OCF <= 0 ekstrem -> DATA_ERROR;
+    #    FCF > 1.20*OCF (OCF > 0) -> karantina mismatch akuntansi
     ocf = _finite_float(clean.get("ocf"))
     fcf = _finite_float(clean.get("fcf"))
-    if ocf is not None and fcf is not None and ocf > 0 and fcf > ocf * 1.20:
-        excess_pct = (fcf / ocf - 1.0) * 100.0
-        _quarantine(
-            "fcf",
-            f"FCF ({fcf:,.0f}) melebihi OCF ({ocf:,.0f}) sebesar {excess_pct:.0f}% (> 20%; indikasi mismatch akuntansi/mata uang) — dikarantina",
-            fcf,
-        )
+    if ocf is not None and fcf is not None:
+        if ocf > 0 and fcf > ocf and fcf > 2.0 * ocf:
+            excess_pct = (fcf / ocf - 1.0) * 100.0
+            _quarantine(
+                "fcf",
+                f"FCF ({fcf:,.0f}) melebihi 2x OCF ({ocf:,.0f}) sebesar {excess_pct:.0f}% (indikasi mismatch akuntansi/mata uang) — dikarantina",
+                fcf,
+                fatal=True,
+            )
+        elif ocf > 0 and fcf > ocf * 1.20:
+            excess_pct = (fcf / ocf - 1.0) * 100.0
+            _quarantine(
+                "fcf",
+                f"FCF ({fcf:,.0f}) melebihi OCF ({ocf:,.0f}) sebesar {excess_pct:.0f}% (> 20%; indikasi mismatch akuntansi/mata uang) — dikarantina",
+                fcf,
+                fatal=False,
+            )
+        elif ocf <= 0 and fcf > 0 and (ocf < 0 or fcf > 1e6):
+            _quarantine(
+                "fcf",
+                f"FCF ({fcf:,.0f}) positif padahal OCF ({ocf:,.0f}) <= 0 (indikasi anomali arus kas/data) — dikarantina",
+                fcf,
+                fatal=True,
+            )
 
-    # 5. PBV <= 0 atau > 100
+    # 5. PBV < 0 atau PBV > 50 -> DATA_ERROR; PBV == 0 -> karantina
     pbv = _finite_float(clean.get("pbv"))
     if pbv is not None:
-        if pbv <= 0:
+        if pbv < 0:
             _quarantine(
                 "pbv",
                 f"PBV {pbv:.2f}x negatif/nol (ekuitas bermasalah / anomali) — dikarantina dari skor valuasi",
                 pbv,
+                fatal=True,
             )
-        elif pbv > 100.0:
+        elif pbv == 0:
             _quarantine(
                 "pbv",
-                f"PBV {pbv:.2f}x ekstrem (> 100x; indikasi mismatch kurs / anomali data) — dikarantina dari skor valuasi",
+                f"PBV {pbv:.2f}x negatif/nol (ekuitas bermasalah / anomali) — dikarantina dari skor valuasi",
                 pbv,
+                fatal=False,
+            )
+        elif pbv > 50.0:
+            _quarantine(
+                "pbv",
+                f"PBV {pbv:.2f}x ekstrem (> 50x; indikasi mismatch kurs / anomali data) — dikarantina dari skor valuasi",
+                pbv,
+                fatal=True,
             )
 
-    # 6. ROE > 150% atau < -150%
+    # 6. EV/EBITDA < 0 padahal EBITDA > 0 -> DATA_ERROR
+    ev_ebitda = _finite_float(clean.get("ev_ebitda"))
+    ebitda = _finite_float(clean.get("ebitda"))
+    if ev_ebitda is not None and ev_ebitda < 0 and ebitda is not None and ebitda > 0:
+        _quarantine(
+            "ev_ebitda",
+            f"EV/EBITDA {ev_ebitda:.2f}x negatif padahal EBITDA positif ({ebitda:,.0f}) — indikasi anomali data (DATA_ERROR)",
+            ev_ebitda,
+            fatal=True,
+        )
+
+    # 7. Harga (price / close) <= 0 bila disuplai -> DATA_ERROR
+    for px_field in ("price", "close"):
+        if px_field in clean and clean.get(px_field) is not None:
+            px_val = _finite_float(clean.get(px_field))
+            if px_val is not None and px_val <= 0:
+                _quarantine(
+                    px_field,
+                    f"Harga {px_field} ({px_val:g}) <= 0 tidak valid — indikasi anomali data (DATA_ERROR)",
+                    px_val,
+                    fatal=True,
+                )
+
+    # 8. ROE > 150% atau < -150% (pola absurd tambahan -> DATA_ERROR)
     roe_pct = normalize_roe(clean.get("roe"), unit=clean.get("roe_unit"))
     if roe_pct is not None and (roe_pct > 150.0 or roe_pct < -150.0):
         _quarantine(
             "roe",
             f"ROE {roe_pct:.1f}% ekstrem (di luar rentang -150%..+150%; indikasi ekuitas tipis / anomali) — dikarantina dari skor valuasi",
             roe_pct,
+            fatal=True,
         )
 
+    is_data_error = bool(prior_data_error or data_error_flags)
     clean["sanity_flags"] = sanity_flags
     clean["quarantined_fields"] = quarantined_fields
+    clean["data_error_flags"] = data_error_flags
+    clean["data_error"] = is_data_error
+    clean["excluded"] = is_data_error
+    clean["status"] = "DATA_ERROR" if is_data_error else "OK"
     if quarantined_raw:
         clean["quarantined_raw"] = quarantined_raw
     return clean
@@ -267,7 +410,14 @@ def crosscheck_fundamentals_eodhd(
     base = fund if isinstance(fund, dict) else {}
     ref = eodhd_fund
     if ref is None and fetch_if_missing and base.get("symbol"):
-        ref = datamod.fetch_eodhd_fundamentals(str(base["symbol"]))
+        eodhd_mod = _get_eodhd_module()
+        if eodhd_mod is not None and callable(getattr(eodhd_mod, "fetch_fundamentals", None)):
+            try:
+                ref = eodhd_mod.fetch_fundamentals(str(base["symbol"]))
+            except Exception:
+                ref = None
+        if ref is None:
+            ref = datamod.fetch_eodhd_fundamentals(str(base["symbol"]))
     if not isinstance(ref, dict) or not ref:
         return {"checked": False, "discrepancies": [], "eodhd_metrics": {}}
 
@@ -354,8 +504,53 @@ def _annotate_stale_cache(fields: dict, age_sec: float) -> dict:
     return out
 
 
+def _normalize_eodhd_fundamental(symbol: str, raw: dict) -> dict:
+    """Konversi payload core.eodhd.fetch_fundamentals ke skema standar fundamental.py."""
+    code = symbol.replace(".JK", "").upper()
+    roe_val = normalize_roe(raw.get("roe"), unit=raw.get("roe_unit"))
+    cr_val = raw.get("current_ratio") if raw.get("current_ratio") is not None else raw.get("cr")
+    der_val = raw.get("debt_eq") if raw.get("debt_eq") is not None else raw.get("der")
+    px_val = raw.get("close") if raw.get("close") is not None else raw.get("price")
+    fields = {
+        "_v": CACHE_VERSION,
+        "source": "eodhd",
+        "symbol": str(raw.get("symbol") or code).replace(".JK", "").upper(),
+        "name": raw.get("name") or code,
+        "sector": raw.get("sector"),
+        "currency": normalize_currency(raw.get("currency")),
+        "price_currency": normalize_currency(raw.get("price_currency") or "IDR"),
+        "fx_usdidr": raw.get("fx_usdidr"),
+        "close": px_val,
+        "price": px_val,
+        "market_cap": raw.get("market_cap"),
+        "per": raw.get("per"),
+        "pbv": raw.get("pbv"),
+        "eps": raw.get("eps"),
+        "div_yield": raw.get("div_yield"),
+        "roe": roe_val,
+        "roe_unit": "pct",
+        "margin": raw.get("margin"),
+        "debt_eq": der_val,
+        "ocf": raw.get("ocf"),
+        "fcf": raw.get("fcf"),
+        "ebitda": raw.get("ebitda"),
+        "net_income": raw.get("net_income"),
+        "total_cash": raw.get("total_cash"),
+        "total_debt": raw.get("total_debt"),
+        "current_ratio": cr_val,
+        "payout_ratio": raw.get("payout_ratio"),
+        "ev_ebitda": raw.get("ev_ebitda"),
+        "as_of": raw.get("as_of"),
+        "filing_date": raw.get("filing_date"),
+        "rev_trend": raw.get("rev_trend"),
+        "profit_trend": raw.get("profit_trend"),
+    }
+    fields["filing_note"] = build_filing_note(fields)
+    return fields
+
+
 def fetch_fundamentals(ticker: str) -> dict | None:
-    """Return dict fundamental atau None kalau data tidak tersedia (cache 6 jam + disk fallback)."""
+    """Return dict fundamental (EODHD primary bila tersedia, fallback Yahoo + cache 6 jam)."""
     symbol = datamod.normalize_ticker(ticker)
     if _FUND_TTL > 0:
         with _fund_lock:
@@ -369,23 +564,53 @@ def fetch_fundamentals(ticker: str) -> dict | None:
                 _fund_cache[symbol] = (time.time(), copy.deepcopy(cached_fields))
             return copy.deepcopy(cached_fields)
 
-    if datamod.is_yahoo_cooled_down():
-        stale_hit = _disk_load(symbol, max_age=float(_STALE_MAX_SEC))
-        return _annotate_stale_cache(*stale_hit) if stale_hit is not None else None
-
     fields = None
-    try:
-        fields = _fetch_uncached(symbol)
-    except Exception as exc:
-        is_rl = datamod.is_rate_limit_error(exc)
-        if is_rl:
-            datamod.mark_yahoo_rate_limited(exc)
-        stale_hit = _disk_load(symbol, max_age=float(_STALE_MAX_SEC))
-        if stale_hit is not None:
-            return _annotate_stale_cache(*stale_hit)
-        if is_rl:
-            return None
-        raise
+    eodhd_mod = _get_eodhd_module()
+    use_eodhd = False
+    if eodhd_mod is not None and callable(getattr(eodhd_mod, "has_api_key", None)):
+        try:
+            use_eodhd = bool(eodhd_mod.has_api_key())
+        except Exception:
+            use_eodhd = False
+
+    if use_eodhd and callable(getattr(eodhd_mod, "fetch_fundamentals", None)):
+        eod_raw = None
+        try:
+            eod_raw = eodhd_mod.fetch_fundamentals(symbol)
+        except Exception:
+            eod_raw = None
+        if isinstance(eod_raw, dict) and eod_raw:
+            eod_norm = _normalize_eodhd_fundamental(symbol, eod_raw)
+            cross_warnings: list[str] = []
+            if not datamod.is_yahoo_cooled_down():
+                try:
+                    yf_raw = _fetch_yahoo_raw(symbol)
+                    if isinstance(yf_raw, dict) and yf_raw:
+                        cross_warnings = compare_fundamental_sources(
+                            eod_norm, yf_raw, threshold_pct=5.0,
+                        )
+                except Exception as exc:
+                    if datamod.is_rate_limit_error(exc):
+                        datamod.mark_yahoo_rate_limited(exc)
+            eod_norm["cross_source_warnings"] = cross_warnings
+            fields = sanity_check_fundamentals(eod_norm)
+
+    if fields is None:
+        if datamod.is_yahoo_cooled_down():
+            stale_hit = _disk_load(symbol, max_age=float(_STALE_MAX_SEC))
+            return _annotate_stale_cache(*stale_hit) if stale_hit is not None else None
+        try:
+            fields = _fetch_uncached(symbol)
+        except Exception as exc:
+            is_rl = datamod.is_rate_limit_error(exc)
+            if is_rl:
+                datamod.mark_yahoo_rate_limited(exc)
+            stale_hit = _disk_load(symbol, max_age=float(_STALE_MAX_SEC))
+            if stale_hit is not None:
+                return _annotate_stale_cache(*stale_hit)
+            if is_rl:
+                return None
+            raise
 
     if fields is not None:
         if _FUND_TTL > 0:
@@ -461,7 +686,7 @@ def load_corp_action_override(symbol: str | None) -> dict | None:
         return None
 
 
-def _fetch_uncached(symbol: str) -> dict | None:
+def _fetch_yahoo_raw(symbol: str) -> dict | None:
     yft = yf.Ticker(symbol)
     info = yft.info or {}
 
@@ -499,14 +724,18 @@ def _fetch_uncached(symbol: str) -> dict | None:
             else:
                 raw_pbv = round(raw_pbv / fx_usdidr, 4)
 
+    cur_px = _finite_float(g("currentPrice", "regularMarketPrice"))
     fields = {
         "_v": CACHE_VERSION,
+        "source": "yfinance",
         "symbol": symbol.replace(".JK", "").upper(),
         "name": g("longName", "shortName") or symbol.replace(".JK", ""),
         "sector": g("sector", "industry"),
         "currency": fin_currency,
         "price_currency": px_currency,
         "fx_usdidr": fx_usdidr,
+        "close": cur_px,
+        "price": cur_px,
         "market_cap": g("marketCap"),
         "per": _finite_float(g("trailingPE")),
         "pbv": raw_pbv,
@@ -518,6 +747,7 @@ def _fetch_uncached(symbol: str) -> dict | None:
         "debt_eq": _finite_float(g("debtToEquity")),
         "ocf": _finite_float(g("operatingCashflow")),
         "fcf": _finite_float(g("freeCashflow")),
+        "ebitda": _finite_float(g("ebitda")),
         "net_income": _finite_float(g("netIncomeToCommon")),
         "total_cash": _finite_float(g("totalCash")),
         "total_debt": _finite_float(g("totalDebt")),
@@ -591,6 +821,13 @@ def _fetch_uncached(symbol: str) -> dict | None:
         if _is_non_finite_number(raw_val) and fields.get(field_name) is None:
             fields[field_name] = raw_val
     fields["filing_note"] = build_filing_note(fields)
+    return fields
+
+
+def _fetch_uncached(symbol: str) -> dict | None:
+    fields = _fetch_yahoo_raw(symbol)
+    if fields is None:
+        return None
     return sanity_check_fundamentals(fields)
 
 
@@ -1178,6 +1415,52 @@ def score_fundamentals(f: dict | None) -> dict:
     f = sanity_check_fundamentals(f or {})
     sanity_flags = list(f.get("sanity_flags") or [])
     quarantined_fields = list(f.get("quarantined_fields") or [])
+    data_error_flags = list(f.get("data_error_flags") or [])
+    cross_source_warnings = list(f.get("cross_source_warnings") or [])
+    is_data_error = bool(f.get("data_error") or data_error_flags)
+
+    if is_data_error:
+        cf = analyze_cashflow_quality(f)
+        qt = analyze_quarterly_trend(f)
+        ov = f.get("corp_override") or load_corp_action_override(f.get("symbol"))
+        ov_flags = list((ov or {}).get("corp_action_flags") or [])
+        verdicts_err: list[str] = [
+            "🚫 DATA_ERROR: Emiten dikecualikan dari skor fundamental karena anomali data."
+        ]
+        for sflg in sanity_flags:
+            verdicts_err.append(f"⚠️ Anomali data: {sflg}")
+        for w_cs in cross_source_warnings:
+            verdicts_err.append(f"⚠️ {w_cs}")
+        filing_note = cf.get("filing_note") or build_filing_note(f)
+        return {
+            "score": None,
+            "pct": None,
+            "base_pct": 0,
+            "status": "DATA_ERROR",
+            "data_error": True,
+            "excluded": True,
+            "label": "DATA_ERROR",
+            "emoji": "🚫",
+            "notes": verdicts_err,
+            "forensic": cf,
+            "quarterly": qt,
+            "quality_gate": compute_quality_gate(f, ov=ov, cf=cf, qt=qt),
+            "altman_z": compute_altman_z(f),
+            "fair_value_range": fair_value_range(f),
+            "forensic_penalty": 0,
+            "forensic_flags": list(cf.get("forensic_flags") or []) + list(qt.get("forensic_flags") or []) + (["corp_action_override"] if ov_flags else []),
+            "sanity_flags": sanity_flags,
+            "data_error_flags": data_error_flags,
+            "quarantined_fields": quarantined_fields,
+            "cross_source_warnings": cross_source_warnings,
+            "corp_override": ov,
+            "currency": normalize_currency(f.get("currency")),
+            "filing_note": filing_note,
+            "sector_rel": sector_relative_valuation(f),
+            "fcf_yield": compute_fcf_yield(f),
+            "ev_ebitda": _finite_float(f.get("ev_ebitda")),
+        }
+
     points: list[float] = []
     verdicts: list[str] = []
 
@@ -1271,6 +1554,8 @@ def score_fundamentals(f: dict | None) -> dict:
         label, emoji = "LEMAH", "🫤"
     for sflg in sanity_flags:
         verdicts.append(f"⚠️ Anomali data: {sflg}")
+    for w_cs in cross_source_warnings:
+        verdicts.append(f"⚠️ {w_cs}")
     for flg in cf["flags"] + qt["flags"] + ov_flags:
         verdicts.append(f"⚠️ {flg}")
     if ov and ov.get("bank_ratios"):
@@ -1319,8 +1604,12 @@ def score_fundamentals(f: dict | None) -> dict:
         verdicts.append(f"{emj} {altman['note']}")
     fv_range = fair_value_range(f)
     return {
+        "score": round(raw),
         "pct": round(raw),
         "base_pct": round(base_raw),
+        "status": "OK",
+        "data_error": False,
+        "excluded": False,
         "label": label,
         "emoji": emoji,
         "notes": verdicts,
@@ -1332,7 +1621,9 @@ def score_fundamentals(f: dict | None) -> dict:
         "forensic_penalty": forensic_penalty,
         "forensic_flags": list(cf.get("forensic_flags") or []) + list(qt.get("forensic_flags") or []) + (["corp_action_override"] if ov_flags else []),
         "sanity_flags": sanity_flags,
+        "data_error_flags": [],
         "quarantined_fields": quarantined_fields,
+        "cross_source_warnings": cross_source_warnings,
         "corp_override": ov,
         "currency": normalize_currency(f.get("currency")),
         "filing_note": filing_note,

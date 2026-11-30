@@ -29,7 +29,7 @@ import pandas as pd
 import yfinance as yf
 
 from config import DEFAULT_PERIOD, TICKER_SUFFIX
-from core import data_quality, marketcal
+from core import data_quality, eodhd, marketcal
 
 log = logging.getLogger("sahambuddy.data")
 
@@ -72,7 +72,7 @@ def is_eodhd_primary_enabled(symbol: str = "BBCA.JK", interval: str = "1d") -> b
     return (
         interval == "1d"
         and str(symbol).upper().endswith(".JK")
-        and bool(os.getenv("EODHD_API_KEY", "").strip())
+        and eodhd.has_api_key()
         and not is_eodhd_cooled_down()
     )
 
@@ -106,7 +106,7 @@ def cache_stats() -> dict:
         "ttl_seconds": _TTL_SECONDS,
         "yahoo_cooled_down": is_yahoo_cooled_down(),
         "eodhd_cooled_down": is_eodhd_cooled_down(),
-        "eodhd_configured": bool(os.getenv("EODHD_API_KEY", "").strip()),
+        "eodhd_configured": eodhd.has_api_key(),
     }
 
 
@@ -490,51 +490,16 @@ def _clip_to_period(df: pd.DataFrame, period: str) -> pd.DataFrame:
 def _fetch_eodhd(
     symbol: str, period: str, api_key: str, *, provenance: str = "live"
 ) -> pd.DataFrame | None:
-    days = _period_days(period) or 365
-    start = (marketcal.now_wib().date() - timedelta(days=days + 14)).isoformat()
-    qs = urllib.parse.urlencode({
-        "api_token": api_key,
-        "fmt": "json",
-        "period": "d",
-        "from": start,
-    })
-    url = f"https://eodhd.com/api/eod/{urllib.parse.quote(symbol)}?{qs}"
-    payload = _http_get_json(url)
-    if not isinstance(payload, list) or not payload:
+    df = eodhd._fetch_eod_ohlcv_impl(
+        symbol,
+        period=period,
+        api_key=api_key,
+        http_get=_http_get_json,
+        raise_http_error=True,
+    )
+    if df is None or df.empty:
         return None
-    rows: list[dict] = []
-    dates: list[pd.Timestamp] = []
-    has_adj = False
-    for r in payload:
-        if not isinstance(r, dict) or not r.get("date"):
-            continue
-        try:
-            o = float(r["open"])
-            h = float(r["high"])
-            low = float(r["low"])
-            c = float(r["close"])
-            v = float(r.get("volume", 0) or 0)
-        except (KeyError, TypeError, ValueError):
-            continue
-        adj = r.get("adjusted_close")
-        if adj is not None and c > 0:
-            try:
-                adj_f = float(adj)
-                if adj_f > 0:
-                    fac = adj_f / c
-                    o, h, low, c = o * fac, h * fac, low * fac, adj_f
-                    has_adj = True
-            except (TypeError, ValueError):
-                pass
-        dates.append(pd.Timestamp(r["date"]))
-        rows.append({"open": o, "high": h, "low": low, "close": c, "volume": v})
-    if not rows:
-        return None
-    df = pd.DataFrame(rows, index=pd.DatetimeIndex(dates, name="Date"))
-    df = _validate(df, symbol)
-    df = _clip_to_period(df, period)
-    if df.empty:
-        return None
+    has_adj = bool(df.attrs.get("adjusted", False))
     return _finalize_live_df(
         df, symbol, period, "1d",
         provider="eodhd", provenance=provenance, adjusted=has_adj, repaired_count=0,
@@ -545,7 +510,7 @@ def _fetch_primary_eodhd(symbol: str, period: str, interval: str) -> pd.DataFram
     """Coba EODHD sebagai penyedia harga utama saat `EODHD_API_KEY` diset."""
     if interval != "1d" or not symbol.endswith(".JK"):
         return None
-    api_key = os.getenv("EODHD_API_KEY", "").strip()
+    api_key = eodhd._get_api_key()
     if not api_key or is_eodhd_cooled_down():
         return None
     return _run_fallback_provider(
@@ -564,16 +529,19 @@ def fetch_eodhd_fundamentals(ticker: str, api_key: str | None = None) -> dict | 
     Memakai kunci cooldown terpisah (`eodhd_fundamentals`) agar HTTP 402/403
     pada endpoint fundamental tidak mematikan pengambilan harga EOD utama.
     """
-    key = (api_key if api_key is not None else os.getenv("EODHD_API_KEY", "")).strip()
+    key = eodhd._get_api_key(api_key)
     if not key or _is_fallback_cooled_down("eodhd_fundamentals"):
         return None
     symbol = normalize_ticker(ticker)
     if not symbol.endswith(".JK"):
         return None
-    qs = urllib.parse.urlencode({"api_token": key, "fmt": "json"})
-    url = f"https://eodhd.com/api/fundamentals/{urllib.parse.quote(symbol)}?{qs}"
     try:
-        payload = _http_get_json(url)
+        return eodhd._fetch_fundamentals_impl(
+            symbol,
+            api_key=key,
+            http_get=_http_get_json,
+            raise_http_error=True,
+        )
     except urllib.error.HTTPError as exc:
         if exc.code in (402, 403, 429) and _EODHD_COOLDOWN_SEC > 0:
             _mark_fallback_cooldown("eodhd_fundamentals", _EODHD_COOLDOWN_SEC)
@@ -582,53 +550,17 @@ def fetch_eodhd_fundamentals(ticker: str, api_key: str | None = None) -> dict | 
                 symbol, exc.code, _EODHD_COOLDOWN_SEC,
             )
         else:
-            log.warning("%s: EODHD fundamentals gagal (%s)", symbol, exc)
+            log.warning(
+                "%s: EODHD fundamentals gagal (%s)",
+                symbol, eodhd._redact_secret(exc, key),
+            )
         return None
     except Exception as exc:
-        log.warning("%s: EODHD fundamentals gagal (%s)", symbol, exc)
+        log.warning(
+            "%s: EODHD fundamentals gagal (%s)",
+            symbol, eodhd._redact_secret(exc, key),
+        )
         return None
-
-    if not isinstance(payload, dict) or not payload:
-        return None
-    general = payload.get("General") if isinstance(payload.get("General"), dict) else {}
-    highlights = payload.get("Highlights") if isinstance(payload.get("Highlights"), dict) else {}
-    valuation = payload.get("Valuation") if isinstance(payload.get("Valuation"), dict) else {}
-
-    def _num(val):
-        if val is None or val == "":
-            return None
-        try:
-            f = float(val)
-            return f if pd.notna(f) and f not in (float("inf"), float("-inf")) else None
-        except (TypeError, ValueError):
-            return None
-
-    raw_roe = _num(highlights.get("ReturnOnEquityTTM"))
-    roe_pct = raw_roe * 100.0 if (raw_roe is not None and abs(raw_roe) < 3.0) else raw_roe
-    per = _num(highlights.get("PERatio")) or _num(valuation.get("TrailingPE"))
-    pbv = _num(valuation.get("PriceBookMRQ"))
-    div_yield = _num(highlights.get("DividendYield"))
-    margin = _num(highlights.get("ProfitMargin"))
-    ev_ebitda = _num(valuation.get("EnterpriseValueEbitda"))
-    out = {
-        "symbol": symbol.replace(".JK", "").upper(),
-        "name": general.get("Name") or symbol.replace(".JK", ""),
-        "sector": general.get("Sector"),
-        "currency": str(general.get("CurrencyCode") or "").strip().upper() or "IDR",
-        "market_cap": _num(highlights.get("MarketCapitalization")),
-        "per": per,
-        "pbv": pbv,
-        "eps": _num(highlights.get("EarningsShare")),
-        "roe": roe_pct,
-        "roe_unit": "pct",
-        "margin": margin,
-        "div_yield": div_yield,
-        "ev_ebitda": ev_ebitda,
-        "source": "eodhd",
-    }
-    if all(out[k] is None for k in ("per", "pbv", "roe", "div_yield")):
-        return None
-    return out
 
 
 def _fetch_alphavantage(symbol: str, period: str, api_key: str) -> pd.DataFrame | None:
@@ -720,9 +652,15 @@ def _run_fallback_provider(
                 symbol, provider.upper(), exc.code, cooldown_sec,
             )
         else:
-            log.warning("%s: fallback %s gagal (%s)", symbol, provider.upper(), exc)
+            log.warning(
+                "%s: fallback %s gagal (%s)",
+                symbol, provider.upper(), eodhd._redact_secret(exc, api_key),
+            )
     except Exception as exc:
-        log.warning("%s: fallback %s gagal (%s)", symbol, provider.upper(), exc)
+        log.warning(
+            "%s: fallback %s gagal (%s)",
+            symbol, provider.upper(), eodhd._redact_secret(exc, api_key),
+        )
     return None
 
 
@@ -763,7 +701,7 @@ def _fetch_bars(ticker: str, period: str = DEFAULT_PERIOD,
         return cached_mem
 
     eodhd_tried = False
-    if interval == "1d" and symbol.endswith(".JK") and os.getenv("EODHD_API_KEY", "").strip():
+    if interval == "1d" and symbol.endswith(".JK") and eodhd.has_api_key():
         eodhd_tried = True
         primary_eod = _fetch_primary_eodhd(symbol, period, interval)
         if primary_eod is not None:
